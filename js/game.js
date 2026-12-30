@@ -12,8 +12,8 @@ RR.TUNE = {
   bank: [[1000, 1400, 3000], [11000, 18000, 50000], [66000, 120000, 340000], [560000, 950000, 2500000], [6000000, 9500000, 14000000]],
   endless: 2.1, shuffleAt: 18,
   time: 5, spare: 2, fee: 1,   /* hands before overtime, cheddar for each one left over, and how much the fee grows with every hand of overtime */
-  kept: 5, won: 2,             /* leaving a table: 1 cheddar for every 5 chips you brought and every 2 you won */
-  oddsHands: 8000, fair: 1.2, jackpot: 25
+  kept: 5, won: 2, wonMost: 20, /* leaving a table: 1 cheddar for every 5 chips you brought and every 2 you won, but no more than 20 for those */
+  jackpot: 25, resale: 1       /* a charm straight out of a box sells for this much less than the box cost */
 };
 const T = RR.TUNE;
 
@@ -203,7 +203,7 @@ G.sit = function (run, i) {
   if (run.phase !== 'tables' || !run.offer) return run.fight;
   const o = run.offer.options[i], D = RR.DEALERS[o.d];
   run.fight = null;
-  const f = run.fight = { d: o.d, bounty: o.bounty, life: 0, hand: 0, wins: 0, losses: 0, burnsUsed: 0, types: [], lastType: -1, comped: 0, juiced: 0, lostAnte: 0, odds: null, saved: 0, twiceUsed: 0, h: null, shoe: [], muck: [], over: '' };
+  const f = run.fight = { d: o.d, bounty: o.bounty, life: 0, hand: 0, wins: 0, losses: 0, burnsUsed: 0, types: [], lastType: -1, comped: 0, juiced: 0, lostAnte: 0, saved: 0, twiceUsed: 0, h: null, shoe: [], muck: [], over: '' };
   if (run.seen.indexOf(o.d) < 0) run.seen.push(o.d);
   const m = G.mods(run);
   f.bankMax = f.bank = G.bankroll(run, o.d, run.table, D.final ? 0 : null);
@@ -212,7 +212,7 @@ G.sit = function (run, i) {
   f.burns = Math.max(0, T.burns + m.burns);
   f.shoe = shuffle(run, 'shoe', run.deck.map(c => c.id));
   run.phase = 'table'; run.offer = null;
-  G.sideOdds(run); G.fit(run);
+  G.fit(run);
   return f;
 };
 
@@ -310,6 +310,7 @@ G.deal = function (run) {
   if (f.shoe.length < T.shuffleAt) { reshuffle(run); ev.push({ t: 'shuffle' }); }
   const r = G.rule(run);
   if (r.web && run.charms.length) { h.webbed = pick(run, 'web', run.charms).uid; ev.push({ t: 'web', uid: h.webbed }); }
+  h.easy = G.easing(run);
   if (r.stink) { h.stink = irnd(run, 'stink', 4); ev.push({ t: 'stink', s: h.stink }); }
   if (r.chaos) { h.sizes = { pre: 2 + irnd(run, 'chaos', 7), flop: 1 + irnd(run, 'chaos', 5), river: 1 + irnd(run, 'chaos', 4) }; ev.push({ t: 'chaos', sizes: h.sizes }); }
   const m = G.mods(run);
@@ -338,30 +339,21 @@ G.flopRow = function (a, b, c) {
   const st = (k[1] === k[0] + 1 && k[2] === k[1] + 1) || (k[0] === 2 && k[1] === 3 && k[2] === 14);
   return st && suits ? 4 : k[0] === k[2] ? 3 : st ? 2 : suits ? 1 : k[0] === k[1] || k[1] === k[2] ? 0 : -1;
 };
-/* Casino odds are made for a casino deck. A doctored deck hits side bets far more often, so the House shortens the odds until
-   a chip there is worth about a chip again. A line never stops paying: a hand you make nearly every time still pays 1 to 5.
-   Worked out when you sit down, so nothing changes while you are at a table. */
-const casinoOdds = v => v >= 0.75 ? Math.max(1, Math.round(v)) : 1 / Math.min(5, Math.max(2, Math.round(1 / v)));
+/* Side bets pay the same odds whatever is in your deck. Two charms make some hands so easy that a side bet pays only 1 to 1 on them
+   (`easy` in content.js), and these are the ones you have. A hand keeps the odds it was dealt with, also when you sell the charm halfway. */
+G.easing = function (run) {
+  const h = run.fight && run.fight.h, live = h && h.stage !== 'end', out = [];
+  if (live && h.easy) return h.easy;
+  run.charms.forEach((c, i) => {
+    const r = live && h.webbed === c.uid ? null : resolveCharm(run, i);
+    if (r && r.def.easy && out.indexOf(r.def.id) < 0) out.push(r.def.id);
+  });
+  return out;
+};
 G.sideOdds = function (run) {
-  const f = run.phase === 'table' && run.fight;
-  if (f && f.odds && RR.SIDE_IDS.every(k => !f.odds[k] || f.odds[k].every(Boolean))) return f.odds; /* tables from older versions have lines that pay nothing: work those out again */
-  const m = G.mods(run), hm = G.handMods(m), deck = run.deck.slice(), hole = 2 + m.hole, N = T.oddsHands, hits = {}, odds = {};
-  const rand = RR.mulberry(RR.hash(run.seed + '|odds|' + deck.map(c => c.r * 4 + c.s + (lv(c, 'wild') ? 100 : 0)).join()));
-  for (const k of RR.SIDE_IDS) hits[k] = RR.SIDES[k].rows.map(() => 0);
-  const hit = (k, row) => { if (row >= 0) hits[k][row]++; };
-  for (let t = 0; t < N; t++) {
-    for (let i = 0; i < hole + 7; i++) { const j = i + Math.floor(rand() * (deck.length - i)), c = deck[i]; deck[i] = deck[j]; deck[j] = c; }
-    const board = deck.slice(hole, hole + 5), me = handKey(deck, hole + 5, hm), him = handKey(board.concat(deck[hole + 5], deck[hole + 6]), 7, RR.NOMODS);
-    hit('trips', tripsRow(keyCat(me))); hit('pockets', G.pocketsRow(deck[0], deck[1])); hit('flop', G.flopRow(board[0], board[1], board[2]));
-    if (me !== him) hit('bad', badRow(keyCat(Math.min(me, him))));
-  }
-  for (const k of RR.SIDE_IDS) if (!RR.SIDES[k].pot) {
-    const back = list => list.reduce((sum, v, i) => sum + hits[k][i] * (v + 1), 0) / N;
-    let x = 1; const cut = () => RR.SIDES[k].rows.map(r => casinoOdds(r[1] * x));
-    while (x > 0.003 && back(cut()) > T.fair) x *= 0.95;
-    odds[k] = cut();
-  }
-  if (f) f.odds = odds;
+  const odds = {};
+  for (const k of RR.SIDE_IDS) if (!RR.SIDES[k].pot) odds[k] = RR.SIDES[k].rows.map(r => r[1]);
+  for (const id of G.easing(run)) { const E = RR.CHARMS[id].easy; for (const k in E) for (const i of E[k]) odds[k][i] = 1; }
   return odds;
 };
 /* Winnings are chips, on top of the chips you bet. */
@@ -384,13 +376,13 @@ function sideReturns(run, ev, id, v, lost) {
   h.side[id] = h.paid[id] = 0; f.stack += v; run.stats.sideBet -= v;
   ev.push({ t: 'sideback', id, v, lost: !!lost, now: f.stack });
 }
-/* A hand on the pay table always pays: the chips you bet, plus the odds, plus at least one chip. */
+/* A hand on the pay table always pays: the odds, plus the chips you bet. */
 function sidePays(run, ev, id, row, name) {
   const stake = run.fight.h.side[id];
   if (!stake) return;
   if (row < 0) return sideLoses(run, ev, id);
   const rate = G.sideOdds(run)[id][row];
-  sideWins(run, ev, id, name || RR.SIDES[id].rows[row][0], rate, stake + Math.ceil(stake * rate - 1e-9));
+  sideWins(run, ev, id, name || RR.SIDES[id].rows[row][0], rate, stake * (1 + rate));
 }
 function payPockets(run, ev) { const c = cards(run, run.fight.h.hole); sidePays(run, ev, 'pockets', G.pocketsRow(c[0], c[1])); }
 function payFlop(run, ev) { const c = cards(run, run.fight.h.board); sidePays(run, ev, 'flop', G.flopRow(c[0], c[1], c[2])); }
@@ -938,10 +930,10 @@ G.cashOut = function (run) {
   const f = run.fight, m = G.mods(run), rows = [], D = RR.DEALERS[f.d];
   rows.push([D.name + ' busted', (D.boss ? 7 : run.table === 0 ? 4 : 5) + (run.floor > 0 ? 1 : 0)]);
   const spare = G.timeLeft(run); if (spare && !D.final) rows.push([`Hands to spare: ${spare}`, spare * T.spare]);
-  /* chips you sat down with are worth a little, chips you won are worth a lot */
+  /* chips you sat down with are worth a little, chips you won are worth a lot, up to a limit */
   const kept = Math.min(f.stack, f.start), won = f.stack - kept;
   if (kept >= T.kept) rows.push([`Chips left: ${kept}`, Math.floor(kept / T.kept)]);
-  if (won >= T.won) rows.push([`Chips won: +${won}`, Math.floor(won / T.won)]);
+  if (won >= T.won) { const v = Math.floor(won / T.won), most = T.wonMost; rows.push([`Chips won: +${RR.fmt(won)}${v > most ? ` (${most} at most)` : ''}`, Math.min(most, v)]); }
   if (f.overkill) rows.push(['Overkill', 2]);
   if (m.bounty) rows.push(['Bounty Hunter', m.bounty]);
   if (f.bounty === 'cheddar') rows.push(['Table bonus', 5]);
@@ -1145,7 +1137,7 @@ function rollShelf(run) {
 RR.PACKS = {
   cards:  { name: 'Card pack', cost: 5, w: 10, show: 3, text: 'Pick 1 of 3 buffs for your deck', brief: '1 of 3 buffs' },
   cards2: { name: 'Big card pack', cost: 8, w: 4, show: 5, text: 'Pick 1 of 5 better buffs for your deck', brief: '1 of 5, better' },
-  charms: { name: 'Charm box', cost: 7, w: 5, show: 3, text: 'Pick 1 of 3 charms', brief: '1 of 3 charms' },
+  charms: { name: 'Charm box', cost: 7, w: 5, show: 3, text: 'Pick 1 of 3 charms, to keep or to sell', brief: '1 of 3 charms' },
   tricks: { name: 'Trick bag', cost: 4, w: 6, show: 3, text: 'Pick 1 of 3 tricks', brief: '1 of 3 tricks' },
   sheets: { name: 'Level-up pack', cost: 5, w: 7, show: 4, text: 'Pick 1 of 4 level-ups for your hands', brief: '1 of 4 level-ups' }
 };
@@ -1177,12 +1169,12 @@ G.buy = function (run, what, i) {
   if (!it) return 'Sold out';
   const cost = G.price(run, it.cost);
   if (run.cheddar < cost) return 'Not enough cheddar';
-  const need = it.type === 'pack' ? { charms: 'charm', tricks: 'trick' }[it.id] : it.type; /* a pack you could take nothing from is money lost */
+  const need = it.type === 'pack' ? { tricks: 'trick' }[it.id] : it.type; /* a bag you could take nothing from is money lost. A charm box always opens: what you can't keep, you can sell */
   if (need === 'charm' && run.charms.length >= G.slots(run)) return 'No free charm slot. Sell one first';
   if (need === 'trick' && run.tricks.length >= G.trickSlots(run)) return 'No free trick slot. Sell one first';
   gain(run, -cost); run.stats.spent += cost;
   if (what === 'perk') shop.perk = null; else shop[what][i] = null;
-  if (it.type === 'pack') { G.openPack(run, it.id); return ''; }
+  if (it.type === 'pack') { G.openPack(run, it.id); run.offer.paid = cost; return ''; }
   G.applyOffer(run, it);
   return '';
 };
@@ -1198,11 +1190,22 @@ G.openPack = function (run, id) {
 };
 G.takePack = function (run, i) {
   if (!run.offer) return '';
-  if (i >= 0) { const o = run.offer.options[i]; if (!o) return 'Nothing there'; if (o.type === 'charm' && run.charms.length >= G.slots(run)) return 'No free charm slot. Sell one first'; if (o.type === 'trick' && run.tricks.length >= G.trickSlots(run)) return 'No free trick slot'; G.applyOffer(run, o); }
+  if (i >= 0) { const o = run.offer.options[i]; if (!o) return 'Nothing there'; if (o.type === 'charm' && run.charms.length >= G.slots(run)) return 'No free charm slot. Sell one of yours first'; if (o.type === 'trick' && run.tricks.length >= G.trickSlots(run)) return 'No free trick slot'; G.applyOffer(run, o); }
   run.offer = null;
   return '';
 };
 G.leaveShop = function (run) { if (run.phase !== 'shop') return; run.offer = null; G.rollTables(run); };
+
+/* Or sell a charm straight out of its box: for a little less than the box cost, or for its own price if that is more. */
+G.pickPrice = function (run, i) {
+  const o = run.offer; if (!o || o.kind !== 'pack' || !o.options[i] || o.options[i].type !== 'charm') return 0;
+  return Math.max((o.paid || G.price(run, RR.PACKS[o.pack].cost)) - T.resale, G.sellPrice(o.options[i]));
+};
+G.sellPick = function (run, i) {
+  const v = G.pickPrice(run, i);
+  if (v) { run.offer = null; gain(run, v); }
+  return v;
+};
 
 /* ---------- runs from before ---------- */
 /* Version 1: bets were set by the table, side bets took cheddar and a card held one buff. Brings such a run up to date. */
@@ -1214,10 +1217,9 @@ G.upgrade = function (run) {
   run.v = 2; run.ante = 1; for (const k of RR.SIDE_IDS) run.side[k] = 0;
   if (f) {
     for (const k of ['ante', 'shut', 'sideWon']) delete f[k];
-    f.comped = f.juiced = f.lostAnte = 0; f.odds = null; f.start = f.stackMax;
+    f.comped = f.juiced = f.lostAnte = 0; delete f.odds; f.start = f.stackMax;
     if (!f.over) f.stack = Math.max(f.stack, G.perAnte(run)); /* enough for the hand you were in, or for one more */
     if (live) { h.ante = 1; h.blind = G.blindFor(run, 1); h.play = 0; f.stack -= h.ante + h.blind; }
-    if (run.phase === 'table') G.sideOdds(run);
   }
   return run;
 };

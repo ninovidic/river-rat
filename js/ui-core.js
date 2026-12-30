@@ -25,7 +25,7 @@ const TAG = { p: 'tp', m: 'tm', x: 'tx', h: 'th', r: 'tr', b: 'tb', g: 'tg' }, S
 UI.rich = (s, n) => esc(s).replace(/\{(\w):([^}]*)\}/g, (m, k, t) => {
   if (n != null) t = t.replace(/\bN\b/g, RR.fmt(n));
   return k === 'c' ? `<b class="tc">${t}${g('cheddar')}</b>` : `<b class="${TAG[k]}">${t}</b>`;
-}).replace(/[♠♥♣♦]/g, c => `<i class="su su${SU.indexOf(c)}" role="img" aria-label="${SN[SU.indexOf(c)]}"></i>`);
+}).replace(/[♠♥♣♦]/g, c => `<i class="su su${SU.indexOf(c)}" role="img" aria-label="${SN[SU.indexOf(c)]}"></i>`).replace(/(\d) to (\d)/g, '$1\u00a0to\u00a0$2'); /* odds never break over two lines */
 UI.plain = (s, n) => String(s).replace(/\{(\w):([^}]*)\}/g, (m, k, t) => (n != null ? t.replace(/\bN\b/g, RR.fmt(n)) : t) + (k === 'c' ? ' cheddar' : ''));
 
 /* ---------- sprites on canvases ---------- */
@@ -251,7 +251,7 @@ doc.addEventListener('visibilitychange', () => A.pause(doc.hidden));
 UI.boot = () => {
   const css = [], put = (cls, px, k) => { const c = doc.createElement('canvas'); paint(c, px, k); css.push(`${cls}{background-image:url(${c.toDataURL()})}`); };
   for (const id in RR.GLYPHS) put('.g-' + id, RR.glyph(id), 4);
-  const S = RR.SUIT9; for (let i = 0; i < 4; i++) { const p = new RR.Px(9, 9); p.text(0, 0, S[i], RR.SUITPAPER[i]); put('.su' + i, p, 5); const q = new RR.Px(11, 11); q.text(1, 1, S[i], ['#aab4ff', '#ff7d8f', '#7fe0b4', '#ffb054'][i]); put('.ondark .su' + i, q, 5); }
+  const S = RR.SUIT9; for (let i = 0; i < 4; i++) { const p = new RR.Px(9, 9); p.text(0, 0, S[i], ['#8f9bff', RR.SUITPAPER[1], '#3fd09c', RR.SUITPAPER[3]][i]); put('.su' + i, p, 5); const q = new RR.Px(9, 9); q.text(0, 0, S[i], RR.SUITPAPER[i]); put('.bubble .su' + i, q, 5); /* words are light on dark, except in a speech bubble */ }
   const ring = (name, c, chip) => { const p = new RR.Px(26, 26), I = RR.INK; if (chip) { p.ell(13, 13.6, 11.5, 11.5, I); p.ell(12.5, 12.5, 10.6, 10.6, c); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; p.rect(Math.round(11.5 + Math.cos(a) * 9), Math.round(11.5 + Math.sin(a) * 9), 3, 3, '#fff4e2'); } p.ell(12.5, 12.5, 7.6, 7.6, RR.mix(c, I, 0.35)); p.ell(12.5, 12.5, 6.6, 6.6, RR.mix(c, '#ffffff', 0.12)); } else for (let y = 0; y < 26; y++) for (let x = 0; x < 26; x++) { const d = Math.hypot(x - 12.5, y - 12.5); if (d < 12.3 && d > 10.6) p.one(x, y, RR.col(c)); else if (d <= 10.6) p.one(x, y, RR.col('#0c051438')); } const cv = doc.createElement('canvas'); paint(cv, p, 5); return `--${name}:url(${cv.toDataURL()})`; };
   const COL = { ante: '#fff4e2', blind: '#7fe6d6', play: '#ff8f3a', trips: '#ff5f7a', pockets: '#4fa8f0', flop: '#4fc97a', bad: '#c77dff', jackpot: '#ffc93c' }, rings = []; for (const k in COL) rings.push(ring('ring-' + k, COL[k]), ring('chip-' + k, k === 'ante' ? '#4b3b68' : k === 'blind' ? '#1f8a86' : COL[k], true)); rings.push(ring('ring-held', '#ffd23f')); for (const [v, c] of [[1, '#efe3cf'], [5, '#e8364f'], [25, '#2f9e5f'], [100, '#3a2a52']]) rings.push(ring('chip-' + v, c, true)); for (const b of RR.BUFF_IDS) { const cv = doc.createElement('canvas'); paint(cv, RR.gem(b), 5); rings.push(`--gem-${b}:url(${cv.toDataURL()})`); } css.push(`:root{${rings.join(';')}}`);
   /* felt: a woven two-tone tile, tinted per floor in the stylesheet */

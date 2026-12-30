@@ -1,6 +1,6 @@
 /* The clicking player shared by play.js and every.js. Runs inside the page: STEP() does one thing a visitor could do, and compares the screen with the engine whenever nothing is moving */
 module.exports = `(()=>{ const G=RR.G, UI=RR.UI, vis=e=>e&&e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden', $=s=>Array.from(document.querySelectorAll(s)).filter(vis), pick=l=>l[Math.floor(Math.random()*l.length)];
-  const log=window.LOG={hands:0,tables:0,runs:0,wins:0,won:0,blind:0,sides:0,bets:0,clears:0,shut:0,allin:0,overtime:0,stacked:0,tricks:0,burns:0,packs:0,bought:0,rerolls:0,sold:0,deepest:0,bad:[],dealers:{},results:{},screens:{}}; let lastF=null,lastHand=-1,seenEnd=null;
+  const log=window.LOG={hands:0,tables:0,runs:0,wins:0,won:0,blind:0,sides:0,bets:0,clears:0,shut:0,allin:0,overtime:0,stacked:0,tricks:0,burns:0,packs:0,boxsold:0,boxswap:0,boxfull:0,bought:0,rerolls:0,sold:0,deepest:0,bad:[],dealers:{},results:{},screens:{}}; let lastF=null,lastHand=-1,seenEnd=null;
   const bad=m=>{const r=UI.run,f=r&&r.fight; const t=m+' ['+UI.screen+(r?' seed '+r.seed+' f'+r.floor+'t'+r.table+(f?' '+f.d+' hand '+f.hand:''):'')+']'; if(log.bad.length<25&&!log.bad.includes(t))log.bad.push(t);};
   const check=()=>{ /* only when nothing is moving */
     if(UI.screen==='table'){const s=UI.table.state(),f=s.f,h=f.h,r=s.run,q=s.q; if(s.busy||s.dead||f.over||r.phase!=='table')return;
@@ -25,10 +25,14 @@ module.exports = `(()=>{ const G=RR.G, UI=RR.UI, vis=e=>e&&e.isConnected&&e.getC
     if(/undefined|NaN|\\[object|\\{[a-z]:/.test(document.body.innerText))bad('odd text: '+(document.body.innerText.match(/.{0,40}(undefined|NaN|\\[object|\\{[a-z]:).{0,30}/)||[])[0]);
   };
   const offers=()=>{const o=$('.offer:not(.wait):not(.drop):not(.taken)'),ok=$('.foot .go').pop(); if(!o.length||!ok)return false; const on=o.find(e=>e.classList.contains('on')); if(!on){pick(o).click();return true;} ok.click(); window._tries=(window._tries||0)+1; if(window._tries>3){window._tries=0;const sk=$('.foot .grey').pop(); if(sk){sk.click();return true;} const c=pick($('.charm')); if(c)c.click();} return true;};
+  /* the charm box shows your own charms and your cheddar: they must be right, and anything in it can be sold */
+  const box=()=>{const r=UI.run,m=$('.opening:not(.bye) .mine')[0]; if(!m||!r.offer)return ''; const full=r.charms.length>=G.slots(r),n=r.cheddar,own=Array.from(m.querySelectorAll('.charm')); if(own.length!==r.charms.length)bad('the box shows '+own.length+' of '+r.charms.length+' charms'); for(const e of [m.querySelector('.minehead b'),document.querySelector('.top .purse b')])if(e.textContent!==String(n))bad('in the box the purse shows '+e.textContent+' but is '+n); if(full!==/full/.test($('.opening .lead')[0].textContent))bad('the box is wrong about full slots'); if(!$('.opening .offer:not(.wait):not(.sold):not(.drop):not(.taken)').length)return ''; if(full)log.boxfull++;
+    const x=Math.random(); if(x<.12){const on=$('.opening .offer').findIndex(e=>e.classList.contains('on')),s=$('.opening .foot .gold')[0]; if(!s)return ''; const want=on>=0?G.pickPrice(r,on):Math.max(...r.offer.options.map((o,i)=>G.pickPrice(r,i))),says=parseInt(s.textContent.replace(/[^0-9]/g,''),10); if(says!==want)bad('the box offers '+says+' instead of '+want); s.click(); if(r.offer||r.cheddar!==n+want)bad('selling out of the box gave '+(r.cheddar-n)+' instead of '+want); log.boxsold++; return 'boxsell';}
+    if(own.length&&x<(full?.5:.16)){const e=pick(own),c=r.charms.find(c=>c.uid===+e.dataset.uid),v=G.sellPrice(c); e.click(); const b=$('.tip .gold')[0]; if(!b){bad('no way to sell '+c.id+' in the box');return 'boxtip';} b.click(); if(r.charms.includes(c)||r.cheddar!==n+v||!r.offer)bad('selling '+c.id+' in the box went wrong'); log.boxswap++; return 'boxswap';} return '';};
   window.CHECK=()=>{if(!UI.moving)check();return log.bad;};
   window.STEP=()=>{ const s=UI.screen,run=UI.run; log.screens[s]=(log.screens[s]||0)+1; const M=UI.topModal(); check();
     if($('.change').length){return 'change';}
-    if($('.opening').length){log.packs++; return offers()?'pack':'opening';}
+    if($('.opening').length){log.packs++; const did=box(); if(did)return did; return offers()?'pack':'opening';}
     if(M){ const pc=$('.pickcard'); if(pc.length){pick(pc).click();return 'pickcard';} const c=$('.modal .close')[0]; if(c){c.click();return 'close';} const f=$('.modal .go')[0]; if(f)f.click(); return 'modal'; }
     if(s==='title'){ $('.first')[0].click(); return 'title'; }
     if(s==='setup'){ if(window.RAT){const e=$('.rat')[RR.RAT_IDS.indexOf(window.RAT)]; if(e)e.click();} $('.foot .go')[0].click(); return 'setup'; }

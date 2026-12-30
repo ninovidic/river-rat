@@ -1,8 +1,9 @@
-/* The rules for placing bets, side bets that always pay when they hit, Misdeal, buffs that stack, and runs saved by older versions.
+/* The rules for placing bets, side bets that always pay when they hit, the odds they pay, Misdeal, cheddar for chips, the charm box,
+   buffs that stack, and runs saved by older versions.
    Run: node test/bets.js */
 const fs = require('fs'), path = require('path');
 require('../js/core.js'); require('../js/content.js'); require('../js/game.js');
-const RR = globalThis.RR, G = RR.G, { H, lv } = RR; let bad = 0, n = 0; RR.TUNE.oddsHands = 300;
+const RR = globalThis.RR, G = RR.G, { H, lv } = RR; let bad = 0, n = 0;
 const ok = (what, good, more) => { n++; if (!good) { if (bad++ < 25) console.log('WRONG ' + what + (more === undefined ? '' : ': ' + (typeof more === 'string' ? more : JSON.stringify(more)))); } };
 const rand = RR.mulberry(11), int = k => Math.floor(rand() * k), any = list => list[int(list.length)], sum = o => Object.values(o).reduce((a, b) => a + b, 0);
 function table(d, o) {
@@ -73,27 +74,35 @@ function truth(R, ev) {
   if (!G.rule(R).chameleon) { const his = C(h.dealer.concat(h.extra, h.board)).filter(c => !lv(c, 'ghost')), him = RR.handKey(his, his.length, RR.NOMODS), low = RR.keyCat(Math.min(key, him)); out.bad = (key === him && !m.tie) || low < H.TRIPS ? -1 : Math.min(5, low - H.TRIPS); }
   return out;
 }
+/* What a side bet pays, written down a second time: the casino's table for every deck, but two charms turn the hands they make easy into 1 to 1 */
+const TABLE = { trips: [3, 4, 7, 8, 30, 40, 50], pockets: [3, 5, 10, 15, 20, 25, 30], flop: [1, 4, 5, 30, 40], bad: [9, 20, 30, 50, 200, 500] };
+const oddsFor = ids => Object.assign({}, TABLE, { trips: TABLE.trips.map((v, i) => i === 2 && (ids.includes('glasses') || ids.includes('faucet')) || i === 1 && ids.includes('faucet') ? 1 : v) });
+/* the charms at work: a web takes one out, and a Copycat is whatever stands to its right */
+const atWork = (charms, web) => charms.map((c, i) => c.uid === web ? '' : (charms.slice(i).find(x => x.id !== 'copycat') || { id: '' }).id);
+let own = []; const easyHits = { cut: 0, sold: 0, webbed: 0 };
 function settled(R, ev, bets, how) {
-  const want = truth(R, ev), odds = R.fight.odds, d = R.fight.d;
+  const web = (ev.find(e => e.t === 'web') || {}).uid, odds = oddsFor(atWork(own, web)), want = truth(R, ev), d = R.fight.d, easy = c => c.id === 'glasses' || c.id === 'faucet';
   for (const k of RR.SIDE_IDS) {
     if (!bets[k]) continue; const mine = ev.filter(e => (e.t === 'side' || e.t === 'sidelost' || e.t === 'sideback') && e.id === k), e = mine[0], row = want[k];
     ok(`${k} is settled once (${how})`, mine.length === 1, [d, mine]); if (!e || row === undefined) continue;
     if (row < 0) { ok(`${k} missed (${how})`, e.t === 'sidelost' || (e.t === 'sideback' && k === 'trips' && want.two && G.mods(R).tripsTwo), [d, e]); count(misses, how); continue; }
     ok(`${k} hit and paid (${how})`, e.t === 'side' && e.stake === bets[k] && e.win >= bets[k] + 1, [d, row, e]); count(hits, how);
-    if (k !== 'jackpot') ok(`${k} pays the odds on the table (${how})`, e.win === bets[k] + Math.ceil(bets[k] * odds[k][row] - 1e-9), [e, odds[k]]);
+    if (k !== 'jackpot') ok(`${k} pays the odds on the table (${how})`, e.win === bets[k] * (1 + odds[k][row]) && e.rate === odds[k][row], [e, odds[k], own.map(c => c.id), web]);
+    if (k === 'trips' && (row === 1 || row === 2)) { if (odds.trips[row] === 1) { easyHits.cut++; if (!R.charms.some(easy)) easyHits.sold++; } else if (own.some(c => c.uid === web && easy(c))) easyHits.webbed++; }
   }
 }
-const putBets = (R, most) => { for (const k of RR.SIDE_IDS) G.bet(R, k, rand() < 0.8 ? 1 + int(most) : 0); return Object.assign({}, R.side); };
+const putBets = (R, most) => { own = R.charms.slice(); for (const k of RR.SIDE_IDS) G.bet(R, k, rand() < 0.8 ? 1 + int(most) : 0); return Object.assign({}, R.side); };
 const burnSome = R => rand() < 0.3 && G.canBurn(R) ? G.burn(R, [{ place: 'hole', i: int(2) }]) : [];
-const places = ['goat', 'fish', 'donkey', 'mole', 'mole', 'mole', 'owl', 'bat', 'fox', 'raccoon', 'snake', 'hyena', 'porcupine', 'chameleon', 'monkey', 'whale', 'cat'], extras = [[], [], ['garter'], ['slots'], ['comp'], ['twice'], ['blindfold'], ['twotone'], ['garter', 'paint'], ['xray']];
-const doctored = o => { const R = table(any(places), Object.assign({ floor: 2, perks: CIRCLES, stack: 40 + int(60), charms: any(extras) }, o)); any(decks)(R); R.fight.odds = null; G.sideOdds(R); return R; };
-for (let t = 0; t < 9000; t++) {
-  const R = doctored(), f = R.fight, bets = putBets(R, 9), ev = G.deal(R).slice(), h = f.h;
-  while (h.stage !== 'end') { ev.push(...burnSome(R)); if (G.canCheck(R) && rand() < 0.75) ev.push(...G.check(R)); else if (G.canFold(R) && rand() < 0.6) ev.push(...G.fold(R)); else if (G.canRaise(R)) ev.push(...G.raise(R)); }
+const places = ['goat', 'fish', 'donkey', 'mole', 'mole', 'mole', 'owl', 'bat', 'fox', 'raccoon', 'snake', 'hyena', 'porcupine', 'chameleon', 'monkey', 'whale', 'cat', 'spider', 'spider'], extras = [[], [], ['garter'], ['slots'], ['comp'], ['twice'], ['blindfold'], ['twotone'], ['garter', 'paint'], ['xray'], ['glasses'], ['faucet'], ['glasses', 'faucet'], ['copycat', 'glasses'], ['faucet', 'slots', 'copycat', 'glasses']];
+const doctored = (o, d) => { const R = table(d || any(places), Object.assign({ floor: 2, perks: CIRCLES, stack: 40 + int(60), charms: any(extras) }, o)); any(decks)(R); return R; };
+for (let t = 0; t < 12000; t++) {
+  const R = t % 4 ? doctored() : doctored({ charms: any(extras.slice(-5)) }, 'spider'), f = R.fight, bets = putBets(R, 9), ev = G.deal(R).slice(), h = f.h;
+  while (h.stage !== 'end') { if (rand() < 0.1 && R.charms.length) G.sellCharm(R, any(R.charms).uid); /* a charm sold halfway changes nothing about the odds of this hand */ ev.push(...burnSome(R)); if (G.canCheck(R) && rand() < 0.75) ev.push(...G.check(R)); else if (G.canFold(R) && rand() < 0.6) ev.push(...G.fold(R)); else if (G.canRaise(R)) ev.push(...G.raise(R)); }
   settled(R, ev, bets, h.result);
   if (h.result === 'fold') ok('a fold still shows the whole board when a side bet needs it', h.board.length === 5 || !(bets.trips || bets.bad || bets.jackpot), [f.d, h.board.length]);
 }
 for (const how of ['win', 'lose', 'push', 'fold']) ok('enough side bets hit in hands that end in a ' + how, hits[how] > 100, hits);
+for (const k in easyHits) ok(`enough Flushes and Straights on Trips with one of the two charms (${k})`, easyHits[k] > 30, easyHits);
 
 /* ---------- Skim can empty a bankroll in the middle of a hand: the side bets are still settled ---------- */
 for (let t = 0; t < 1500; t++) {
@@ -113,15 +122,43 @@ for (let t = 0; t < 6000; t++) {
 }
 ok('Misdeal had side bets to fetch back', lostBack > 500, lostBack);
 
-/* ---------- odds: the House shortens them for a doctored deck, but no line ever stops paying ---------- */
-{ const was = RR.TUNE.oddsHands; RR.TUNE.oddsHands = 3000;
-  for (let t = 0; t < 60; t++) for (const [i, mix] of decks.entries()) {
-    const R = table('goat', { charms: any(extras.filter(x => !x.includes('blindfold'))) }); mix(R); R.fight.odds = null; const odds = G.sideOdds(R);
-    for (const k in odds) { const base = RR.SIDES[k].rows.map(r => r[1]); ok('every line pays', odds[k].every(v => v >= 0.2 && (v >= 1 ? v % 1 === 0 : Math.abs(1 / v - Math.round(1 / v)) < 1e-9)), [k, odds[k]]); ok('never more than the casino, and better hands never pay less', odds[k].every((v, j) => v <= base[j] && (!j || v >= odds[k][j - 1])), [k, odds[k]]); ok('and it can be put into words', odds[k].every(v => /^(\d+ to 1|1 to [2-5])$/.test(RR.oddsText(v))), odds[k].map(RR.oddsText)); }
-    if (i < 2 && !R.charms.length) ok('a clean deck gets the casino table', JSON.stringify(odds.trips) === JSON.stringify(RR.SIDES.trips.rows.map(r => r[1])), odds.trips);
-    R.fight.odds = Object.assign({}, odds, { trips: [0, 0, 0, 5, 20, 27, 34] }); ok('a table from before gets lines that pay', G.sideOdds(R).trips.every(Boolean));
-  }
-  RR.TUNE.oddsHands = was; }
+/* ---------- odds: the same for every deck ---------- */
+const says = (R, what, ids) => { const o = G.sideOdds(R); ok(what, JSON.stringify(o) === JSON.stringify(oddsFor(ids)), [ids, o]); ok('no line pays less than 1 to 1', Object.values(o).every(l => l.every(v => v >= 1 && v % 1 === 0 && /^\d+ to 1$/.test(RR.oddsText(v))))); };
+for (let t = 0; t < 300; t++) for (const mix of decks) { const R = table(any(['goat', 'spider', 'bat']), { floor: 1, charms: any(extras), perks: CIRCLES }); mix(R); says(R, 'the odds before a hand', atWork(R.charms)); }
+for (const [ids, trips] of [[[], [3, 4, 7, 8, 30, 40, 50]], [['glasses'], [3, 4, 1, 8, 30, 40, 50]], [['faucet'], [3, 1, 1, 8, 30, 40, 50]], [['glasses', 'faucet'], [3, 1, 1, 8, 30, 40, 50]], [['faucet', 'glasses'], [3, 1, 1, 8, 30, 40, 50]]]) { const R = table('goat', { charms: ids }); ok('Trips with ' + (ids.join(' and ') || 'neither charm'), JSON.stringify(G.sideOdds(R).trips) === JSON.stringify(trips), G.sideOdds(R).trips); }
+for (const id of ['glasses', 'faucet']) for (let checks = 0; checks < 3; checks++) {
+  const R = table('goat', { charms: [id], stack: 60 }), end = () => { while (R.fight.h.stage !== 'end') G.canCheck(R) ? G.check(R) : G.fold(R); }; G.bet(R, 'trips', 5); G.deal(R); for (let k = 0; k < checks; k++) G.check(R);
+  G.sellCharm(R, R.charms[0].uid); says(R, `${id} sold in the middle of a hand: this hand keeps its odds`, [id]); end(); says(R, 'full odds are back for the next one', []); G.deal(R); says(R, 'and in it', []); end();
+  G.addCharm(R, id); says(R, `${id} counts as soon as you own it`, [id]); G.sellCharm(R, R.charms[0].uid); says(R, 'sold between two hands: full odds at once', []);
+}
+for (let t = 0; t < 200; t++) { /* the Spider webs one charm for one hand. Between two hands nothing is webbed */
+  const R = table('spider', { floor: 1, charms: ['glasses', 'thumb'], stack: 90 }), ev = G.deal(R), web = ev.find(e => e.t === 'web').uid === R.charms[0].uid; says(R, 'Glasses ' + (web ? 'in a web' : 'at work'), web ? [] : ['glasses']); while (R.fight.h.stage !== 'end') G.canCheck(R) ? G.check(R) : G.fold(R); says(R, 'after the Spider', ['glasses']);
+}
+{ /* a table from before, with the shortened odds of that time, halfway through a hand */
+  const R = table('goat', { charms: ['glasses'] }); G.bet(R, 'trips', 4); G.deal(R); delete R.fight.h.easy; R.fight.odds = { trips: [.5, 1, 1, 2, 6, 8, 10], pockets: [1, 2, 3, 5, 6, 8, 9] }; says(G.upgrade(JSON.parse(JSON.stringify(R))), 'an old table plays with the new odds', ['glasses']);
+}
+
+/* ---------- cheddar for chips: 1 for every 5 you kept and every 2 you won, but at most 20 for those ---------- */
+for (let stack = 0; stack < 1e6; stack += stack < 140 ? 1 : stack) {
+  const R = table('goat', { perks: any([[], ['buyin']]) }), f = R.fight, start = f.start, had = R.cheddar; f.stack = stack; f.bank = 0; f.over = 'bust'; const cash = G.cashOut(R), row = re => cash.rows.find(r => re.test(r[0])) || ['', 0], won = Math.max(0, stack - start), w = row(/^Chips won/);
+  ok(`${stack} chips: the ones you kept`, row(/^Chips left/)[1] === Math.floor(Math.min(stack, start) / 5), cash.rows); ok(`${stack} chips: the ones you won`, w[1] === Math.min(20, Math.floor(won / 2)), cash.rows); ok('it says when you hit the limit', /\(20 at most\)$/.test(w[0]) === (won >= 42), w); ok('and you get what it says', R.cheddar === had + cash.total && cash.total === cash.rows.reduce((a, r) => a + r[1], 0));
+}
+
+/* ---------- the charm box: it opens with full slots too, and what comes out can go in or be sold ---------- */
+let boxes = 0, swapped = 0, resold = 0;
+for (let t = 0; t < 2500; t++) {
+  let R = G.newRun({ seed: 'BOX' + t, rat: any(['river', 'pack', 'king']) }); R.offer = null; R.cheddar = 4 + int(40); R.charms = []; for (let k = int(9); k > 0 && R.charms.length < G.slots(R); k--) G.addCharm(R, any(RR.CHARM_IDS)); if (rand() < 0.3) R.perks.vip = 1;
+  G.openShop(R); R.shop.packs = [{ type: 'pack', id: 'charms', cost: RR.PACKS.charms.cost }]; const cost = G.price(R, RR.PACKS.charms.cost), had = R.cheddar, why = G.buy(R, 'packs', 0);
+  if (had < cost) { ok('no box without the cheddar', /cheddar/.test(why) && !R.offer && R.cheddar === had, why); continue; }
+  boxes++; ok('the box opens, full or not', why === '' && R.offer.options.length === 3 && R.cheddar === had - cost, why); if (rand() < 0.5) R = JSON.parse(JSON.stringify(R)); if (rand() < 0.1) delete R.offer.paid; /* opened in the version before */
+  const i = int(3), c = R.offer.options[i], full = R.charms.length >= G.slots(R), mine = JSON.stringify(R.charms), worth = id => Math.max(1, Math.floor(RR.CHARMS[id].cost / 2));
+  if (full) ok('full: it says what to do, and nothing is lost', /Sell one of yours/.test(G.takePack(R, i)) && JSON.stringify(R.charms) === mine && !!R.offer && R.cheddar === had - cost);
+  if (rand() < 0.5) { /* sell the new one */
+    const want = Math.max(cost - 1, worth(c.id)); resold++; ok('it sells for one less than the box cost, or for its own price', G.pickPrice(R, i) === want && G.sellPick(R, i) === want && R.cheddar === had - cost + want, [cost, c.id, want]); ok('and yours stay as they are', JSON.stringify(R.charms) === mine && !R.offer); ok('once', G.sellPick(R, i) === 0 && G.pickPrice(R, i) === 0 && R.cheddar === had - cost + want);
+  } else { let got = 0; while (R.charms.length >= G.slots(R)) { const o = any(R.charms); got += worth(o.id); G.sellCharm(R, o.uid); swapped++; } ok('sold one, took the other', G.takePack(R, i) === '' && !R.offer && R.charms[R.charms.length - 1].id === c.id && R.cheddar === had - cost + got && R.charms.length <= G.slots(R), [full, R.cheddar, got]); }
+}
+ok('enough boxes with full slots', swapped > 150 && resold > 500, [boxes, swapped, resold]);
+for (const id of ['cards', 'tricks', 'sheets']) { const R = G.newRun({ seed: 'PK' + id }); R.offer = null; R.cheddar = 50; G.openShop(R); R.shop.packs = [{ type: 'pack', id, cost: 5 }]; R.tricks = []; G.buy(R, 'packs', 0); ok(`nothing to sell in ${id}`, R.offer && G.pickPrice(R, 0) === 0 && G.sellPick(R, 0) === 0 && !!R.offer); }
 
 /* ---------- buffs ---------- */
 /* what a card with these buffs must score, in the order the game plays them */
@@ -166,5 +203,5 @@ if (fs.existsSync(file)) for (const was of JSON.parse(fs.readFileSync(file, 'utf
   if (R.offer) for (const o of R.offer.options) if (['rank', 'add', 'some', 'cut', 'promote', 'suit', 'level'].includes(o.type)) { const x = G.offerText(R, o); ok(what + ' offer', x.title && !/undefined/.test(x.title + x.text)); G.offerCards(R, o); }
   if (f && R.phase === 'table') { ok(what + ' keeps the table', f.bank === was.fight.bank && f.d === was.fight.d); const { playHand, invariants } = require('./bot.js'); try { if (f.h && f.h.stage !== 'end') { ok(what + ' can finish the hand', f.stack >= 1); while (f.h.stage !== 'end') { if (f.h.choose) G.choose(R, 0); else if (G.canCheck(R)) G.check(R); else G.raise(R); } } invariants(R, what); for (let k = 0; k < 3 && !f.over; k++) playHand(R, { iters: 20 }); } catch (e) { ok(what, false, e.message); } }
 }
-console.log(`${n} checks, ${bad} wrong. ${hands} random hands, ${short} times a raise was out of reach, ${allin} all-in raises, ${folds} folds. Side bets that hit, all paid: ${JSON.stringify(hits)}. ${undone} misdeals. Most buffs on one card: ${most}. ${old} old saves.`);
+console.log(`${n} checks, ${bad} wrong. ${hands} random hands, ${short} times a raise was out of reach, ${allin} all-in raises, ${folds} folds. Side bets that hit, all paid: ${JSON.stringify(hits)}. ${undone} misdeals. ${boxes} charm boxes. Most buffs on one card: ${most}. ${old} old saves.`);
 console.log(`longest offer title: ${long[0]}\nlongest offer text: ${long[1]}`); process.exitCode = bad ? 1 : 0;

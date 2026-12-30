@@ -119,17 +119,24 @@ S.shop = run => UI.go('shop', app => {
   racks.changed = refresh;
   const roll = btn('Reroll', () => { if (waiting()) return; if (!G.reroll(run)) { sound('nope'); say('broke'); return; } UI.saveRun(); sound('reroll'); say('roll'); top.set(run.cheddar, true); draw(); Array.from(shelf.children).forEach((e, i) => { e.style.animationDelay = i * 70 + 'ms'; e.classList.add('come'); }); }, 'blue', { sub: ' ', sound: 'tick', why: () => 'Not enough cheddar' });
   const leave = btn('Next table', () => { if (waiting()) return; G.leaveShop(run); UI.saveRun(); UI.resume(run); }, 'go wide');
-  const open = () => waiting() && UI.screen === 'shop' && !UI.$('.opening:not(.bye)') && UI.openPack(run, () => { UI.saveRun(); UI.checkUnlocks(run); racks.draw(); refresh(); });
+  const open = () => waiting() && UI.screen === 'shop' && !UI.$('.opening:not(.bye)') && UI.openPack(run, () => { UI.saveRun(); UI.checkUnlocks(run); sync(); }, sync), sync = () => { top.set(run.cheddar, true); racks.draw(); refresh(); };
   app.append(top, el('div.keeper', [face.el, el('div', [el('h1', 'Patch\'s back room'), bub])]), racks, shelf, back, el('div.foot', [roll, leave])); draw(); say('hello');
   UI.keys = { R: () => roll.click(), Enter: () => leave.click() }; if (waiting()) root.setTimeout(open, 350);
 });
-/* rip a pack open and choose */
-UI.openPack = (run, after) => {
+/* rip a pack open and choose. A charm box shows your own charms too: to compare, and to sell one when you need its slot. sold() tells the shop */
+UI.openPack = (run, after, sold) => {
   const id = run.offer.pack, P = RR.PACKS[id], art = RR.packArt(id), cv = UI.sprite(art, 16, 'bigpack'), room = el('div.opening', [el('h2', P.name), cv], { role: 'dialog', 'aria-modal': 'true', 'aria-label': P.name }), keys = UI.keys; doc.body.append(room); let ripped = false;
   const close = () => { room.classList.add('bye'); root.setTimeout(() => room.remove(), 160); UI.keys = keys; UI.layout(); after(); UI.fit(); };
   const rip = async () => {
     if (ripped || !room.isConnected) return; ripped = true; cv.classList.add('shaky'); sound('roll', { d: 0.5 }); await wait(560); if (!room.isConnected) return; const r = cv.getBoundingClientRect(); FX.shatter(art, r, { v: 44 }); FX.burst('confetti', r.left + r.width / 2, r.top + r.height / 2, { n: 46, v: 200, up: 80 }); FX.ring(r.left + r.width / 2, r.top + r.height / 2, '#fff6c9', { r: 190 }); sound('rip'); sound('sparkle'); FX.shake(0.35); FX.pulse(0.7); cv.remove();
-    const c = UI.choices(run, run.offer.options, { pick: i => G.takePack(run, i), done: close, skip: ['Skip', () => { G.takePack(run, -1); close(); }] }); room.append(el('p', P.text), c.box, c.foot); UI.fit(room); UI.saveRun();
+    const charms = id === 'charms', text = el('p.lead'), purse = el('b'), mine = charms && el('div.mine', [el('div.minehead', [el('span', 'Your charms <small>Tap one to compare or sell</small>'), purse])]);
+    const money = () => { purse.innerHTML = run.cheddar + g('cheddar'); }, say = () => { text.textContent = charms && run.charms.length >= G.slots(run) ? 'Your slots are full. Sell one of yours to make room, or sell the new one.' : P.text; };
+    /* what you pick or sell is saved at once, not after the show */
+    const c = UI.choices(run, run.offer.options, Object.assign({ pick: i => { const why = G.takePack(run, i); if (!why) UI.saveRun(); else if (mine) UI.kick(mine, 'no'); return why; }, done: close },
+      charms ? { sell: { price: i => G.pickPrice(run, i), go: i => { const v = G.sellPick(run, i); UI.saveRun(); money(); sold(); return v; } } } : { skip: ['Skip', () => { G.takePack(run, -1); close(); }] }));
+    say(); money();
+    if (mine) { const a = el('div'), b = el('div'), row = UI.row(a, b); b._have = b._free = 0; mine.append(row); const draw = () => { mine.classList.toggle('none', !run.charms.length); UI.charmRow(a, run, { onChange: () => { UI.saveRun(); money(); say(); sold(); draw(); } }); }; draw(); }
+    room.append(text, ...(mine ? [mine] : []), c.box, c.foot); UI.fit(room); UI.saveRun();
   };
   sound('open'); root.setTimeout(rip, 420 / UI.meta.speed); UI.keys = {};
 };

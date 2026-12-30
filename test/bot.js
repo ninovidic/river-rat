@@ -1,7 +1,6 @@
 /* A middling player: sensible raises, burns and purchases, no deep planning. Used to test and balance. */
 require('../js/core.js'); require('../js/content.js'); require('../js/game.js');
 const RR = globalThis.RR, G = RR.G, { H } = RR;
-RR.TUNE.oddsHands = 1500; /* quicker, and close enough for a test */
 
 /* rough worth of each charm, refined by test/power.js */
 const WORTH = { thumb: 5, weight: 4, cufflinks: 5, chain: 4, heart: 6, spade: 5, club: 5, diamond: 4, paint: 7, roller: 4, boots: 5, heels: 6, hook: 3, globe: 3, duck: 3, kicker: 7, cheeseboard: 6, smallball: 6, twotone: 7,
@@ -110,14 +109,23 @@ const PERKW = { bracelet: 20, match: 14, buyin: 13, shoe: 12, lowblind: 8, fine:
 function shopping(run) {
   let guard = 0;
   while (guard++ < 30) {
-    if (run.offer && run.offer.kind === 'pack') { const [i] = best(run, run.offer.options, offerWorth); const why = G.takePack(run, i); if (why) G.takePack(run, -1); invariants(run, 'pack'); continue; }
+    if (run.offer && run.offer.kind === 'pack') {
+      const list = run.offer.options;
+      if (run.offer.pack === 'charms' && run.charms.length >= G.slots(run)) { /* no room: swap the weakest charm for a clearly better one, or sell the new one */
+        const top = list.reduce((b, o, i) => WORTH[o.id] > WORTH[list[b].id] ? i : b, 0), weak = run.charms.slice().sort((a, b) => WORTH[a.id] - WORTH[b.id])[0];
+        if (weak && WORTH[list[top].id] > WORTH[weak.id] + 2) G.sellCharm(run, weak.uid);
+        if (G.takePack(run, top)) G.sellPick(run, top);
+      } else { const [i] = best(run, list, offerWorth); if (G.takePack(run, i)) G.takePack(run, -1); }
+      if (run.offer) throw new Error('the pack is still open, seed ' + run.seed);
+      invariants(run, 'pack'); continue;
+    }
     const s = run.shop, wish = [];
     s.items.forEach((it, i) => { if (!it) return; const c = G.price(run, it.cost); if (c <= run.cheddar) {
       if (it.type === 'charm' && run.charms.length >= G.slots(run)) {
         const w = run.charms.slice().sort((a, b) => WORTH[a.id] - WORTH[b.id])[0];
         if (WORTH[it.id] > WORTH[w.id] + 2) wish.push(['swap', i, 15, w.uid]);
       } else wish.push(['items', i, offerWorth(run, it) - c * 0.6]); } });
-    s.packs.forEach((it, i) => { if (it && G.price(run, it.cost) <= run.cheddar) wish.push(['packs', i, (it.id === 'charms' && run.charms.length >= G.slots(run)) || (it.id === 'tricks' && run.tricks.length >= G.trickSlots(run)) ? 0 : 8]); });
+    s.packs.forEach((it, i) => { if (it && G.price(run, it.cost) <= run.cheddar) wish.push(['packs', i, it.id === 'tricks' && run.tricks.length >= G.trickSlots(run) ? 0 : it.id === 'charms' && run.charms.length >= G.slots(run) ? 6 : 8]); });
     if (s.perk && G.price(run, s.perk.cost) <= run.cheddar) wish.push(['perk', 0, PERKW[s.perk.id]]);
     wish.sort((a, b) => b[2] - a[2]);
     if (!wish.length || wish[0][2] < 4) { if (run.cheddar >= 14 + G.rollCost(run) && s.rolls < 4) { G.reroll(run); continue; } break; }

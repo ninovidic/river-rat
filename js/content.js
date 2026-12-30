@@ -49,8 +49,8 @@ RR.BUFF_IDS = Object.keys(RR.BUFFS);
 RR.buffsOn = c => c.b ? RR.BUFF_IDS.filter(id => c.b[id]) : [];
 
 /* ---------- side bets ---------- */
-/* Each line: the hand, and what it pays per chip on a clean deck (the chip comes back too). Trips, Pockets and Bad Beat follow
-   the published casino tables. G.sideOdds shortens the odds for a doctored deck. pot = pays from a pot that keeps growing.
+/* Each line: the hand, and what it pays per chip, whatever is in your deck (the chip comes back too). Trips, Pockets and Bad Beat
+   follow the published casino tables. pot = pays from a pot that keeps growing.
    A side bet that hits is always paid: win, lose or fold. */
 RR.SIDES = {
   trips:   { name: 'Trips',    when: 'river', blurb: 'Three of a Kind or better. Win, lose or fold.',
@@ -65,11 +65,12 @@ RR.SIDES = {
              rows: [['Full House', '20%'], ['Four of a Kind', '60%'], ['Straight Flush or better', '100%']] }
 };
 RR.SIDE_IDS = Object.keys(RR.SIDES);
-RR.oddsText = v => v >= 1 ? v + ' to 1' : '1 to ' + Math.round(1 / v);
+RR.oddsText = v => v + ' to 1';
 
 /* ---------- charms ---------- */
 /* Hooks: card(S,c,v) for each scoring card, score(S,v) once per winning hand left to right, and
    win/lose/fold/burn/check/side/clear(run,f,h,v,...) for growth. mod = passive changes to the rules.
+   easy = lines of a side bet that pay only 1 to 1 while you own the charm, because it makes those hands easy.
    S.pot, S.mult, S.x, S.money, S.chip add to the hand; S.has(type) tests what the best five contain. */
 const CH = [];
 const ch = (rar, cost, id, name, text, hooks) => CH.push(Object.assign({ rar, cost, id, name, text }, hooks));
@@ -172,8 +173,8 @@ ch(2, 8, 'parlay', 'Parlay Slip', '{x:×2.5 Mult} if a side bet paid this hand, 
 ch(2, 8, 'trophy', 'Trophy Case', 'Gains {x:×0.2 Mult} for every dealer you bust. {x:×N Mult} now', { n: 1, score: (S, v) => { if (v.n > 1) S.x(v.n); }, clear: (r, f, v) => { v.n = +(v.n + 0.2).toFixed(2); return 0; } });
 ch(2, 9, 'copycat', 'Copycat', 'Does whatever the charm to its right does', { copy: 1 });
 ch(2, 8, 'loadeddeck', 'Marked Deck', '{x:×0.05 Mult} for each buffed card in your deck. {x:×N Mult} now', { calc: r => +(1 + 0.05 * r.deck.filter(c => c.b).length).toFixed(2), score: S => { const k = 1 + 0.05 * S.run.deck.filter(c => c.b).length; if (k > 1) S.x(+k.toFixed(2)); } });
-ch(2, 8, 'faucet', 'Four-Flusher', 'Flushes and Straights need only 4 cards', { mod: { four: 1 } });
-ch(2, 9, 'glasses', 'Colour-Blind Glasses', '♥ and ♦ count as one suit, ♠ and ♣ as the other', { mod: { smear: 1 } });
+ch(2, 8, 'faucet', 'Four-Flusher', 'Flushes and Straights need only 4 cards, but pay only 1 to 1 on {h:Trips}', { mod: { four: 1 }, easy: { trips: [1, 2] } });
+ch(2, 9, 'glasses', 'Colour-Blind Glasses', '♥ and ♦ count as one suit, ♠ and ♣ as the other. Flushes pay only 1 to 1 on {h:Trips}', { mod: { smear: 1 }, easy: { trips: [2] } });
 ch(2, 10, 'garter', 'Sleeve Garter', 'You are dealt a third hole card', { mod: { hole: 1 } });
 ch(2, 7, 'rabbit', 'Rabbit\'s Foot', 'Every chance is twice as likely, and Glass never shatters', { mod: { luck: 1, safeGlass: 1 } });
 

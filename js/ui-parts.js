@@ -120,15 +120,17 @@ UI.offerBody = x => el('div.txt', `<h3>${rich(x.title)}</h3><div class="kind">${
 /* leans towards the pointer like a card on a string */
 UI.tilt = e => { e.addEventListener('pointermove', ev => { if (FX.calm || ev.pointerType !== 'mouse') return; const r = e.getBoundingClientRect(); e.style.setProperty('--ry', (0.5 - (ev.clientX - r.left) / r.width) * 14 + 'deg'); e.style.setProperty('--rx', ((ev.clientY - r.top) / r.height - 0.5) * 10 + 'deg'); }); e.addEventListener('pointerleave', () => { e.style.setProperty('--rx', '0deg'); e.style.setProperty('--ry', '0deg'); }); return e; };
 
-/* a row of offers, pick one. o = {pick(i) -> '' or why not, done(i), confirm, skip:[label, fn]} */
+/* a row of offers, pick one. o = {pick(i) -> '' or why not, done(i), confirm, skip:[label, fn], sell:{price(i), go(i)}}.
+   With sell there is no skipping: the chosen one can be sold on the spot, or the most valuable one when nothing is chosen yet */
 UI.choices = (run, list, o) => {
   let on = -1, busy = false; const tiles = list.map((x, i) => {
     const info = UI.offerInfo(run, x), fresh = x.id && UI.discover(x.type, x.id), e = UI.tilt(el('button.offer.f-' + ['common', 'uncommon', 'rare', 'legendary'][info.rar || 0] + '.wait', [el('div.pic', UI.offerPic(info, true, list.length)), UI.offerBody(info), fresh ? el('em.new', 'New') : null], { 'aria-pressed': 'false' }));
-    e.addEventListener('click', () => { if (busy) return; if (on === i) { take(); return; } on = i; sound('select'); tiles.forEach((t, k) => { t.classList.toggle('on', k === i); t.setAttribute('aria-pressed', k === i); }); ok.removeAttribute('aria-disabled'); ok.classList.add('glow'); });
+    e.addEventListener('click', () => { if (busy) return; if (on === i) { take(); return; } on = i; sound('select'); tiles.forEach((t, k) => { t.classList.toggle('on', k === i); t.setAttribute('aria-pressed', k === i); }); ok.removeAttribute('aria-disabled'); ok.classList.add('glow'); if (cash) cash.firstChild.innerHTML = price(); });
     return e;
   });
   const ok = btn(o.confirm || 'Take it', () => take(), 'go wide', { off: true, sound: 'tick', why: () => 'Tap a card to choose it' });
-  const foot = el('div.foot', [o.skip ? btn(o.skip[0], () => { if (!busy) { busy = true; o.skip[1](); } }, 'grey', { sub: o.skip[2] }) : null, ok]);
+  const dear = () => on >= 0 ? on : list.reduce((b, x, i) => o.sell.price(i) > o.sell.price(b) ? i : b, 0), price = () => `Sell for ${o.sell.price(dear())}${g('cheddar')}`, cash = o.sell && btn(price(), () => sell(), 'gold', { sound: 'tick' });
+  const foot = el('div.foot', [cash, o.skip ? btn(o.skip[0], () => { if (!busy) { busy = true; o.skip[1](); } }, 'grey', { sub: o.skip[2] }) : null, ok]);
   const box = el('div.offers', tiles, { 'data-n': list.length });
   async function take() {
     if (busy || on < 0) return; const x = list[on], e = tiles[on], ids = UI.changing(run, x), why = o.pick(on);
@@ -136,9 +138,14 @@ UI.choices = (run, list, o) => {
     busy = true; UI.untip(); const p = at(e); foot.classList.add('gone'); tiles.forEach((t, k) => { if (k !== on) t.classList.add('drop'); }); e.classList.add('taken'); sound('levelup'); FX.burst('star', p.x, p.y, { n: 26, v: 120, w: p.w * 0.7, h: p.h * 0.6 }); FX.ring(p.x, p.y, '#ffe27a', { r: 150 }); FX.pulse(0.6); FX.shake(0.15);
     await wait(420); if (ids) await UI.showChange(run, x, ids); o.done(on);
   }
+  async function sell() {
+    if (busy) return; const i = dear(), e = tiles[i], p = at(e), v = o.sell.go(i); if (!v) return;
+    busy = true; UI.untip(); foot.classList.add('gone'); tiles.forEach((t, k) => { t.classList.add(k === i ? 'sold' : 'drop'); }); sound('sell'); sound('money', { n: Math.min(9, v) }); FX.burst('coin', p.x, p.y, { n: 8 + Math.min(24, v * 2), v: 130, up: 110, w: p.w * 0.5 }); FX.ring(p.x, p.y, '#ffd23f', { r: 120 });
+    await wait(460); o.done(i);
+  }
   /* deal them in, rarer ones louder */
   (async () => { await wait(260); for (let i = 0; i < tiles.length; i++) { const r = UI.offerInfo(run, list[i]).rar || 0, e = tiles[i]; if (!e.isConnected) return; e.classList.remove('wait'); e.classList.add('come'); sound('reveal', { n: r }); if (r >= 2) { const p = at(e); FX.burst(r > 2 ? 'coin' : 'star', p.x, p.y, { n: r > 2 ? 40 : 20, v: 150, w: p.w, h: p.h }); FX.ring(p.x, p.y, r > 2 ? '#ffd23f' : '#e48bff', { r: 160 }); FX.pulse(0.3 * r); if (r > 2) FX.shake(0.4); } await wait(170); } })();
-  const keys = { Enter: take, Space: take, S: () => { if (o.skip && !busy) { busy = true; o.skip[1](); } } }; list.forEach((x, i) => { keys[i + 1] = () => { if (on !== i) tiles[i].click(); }; }); UI.keys = keys;
+  const keys = { Enter: take, Space: take, S: () => { if (cash) sell(); else if (o.skip && !busy) { busy = true; o.skip[1](); } } }; list.forEach((x, i) => { keys[i + 1] = () => { if (on !== i) tiles[i].click(); }; }); UI.keys = keys;
   return { box, foot, tiles };
 };
 /* cards a deck offer is about to touch, as they look now */
@@ -164,7 +171,8 @@ UI.showChange = async (run, o, was) => {
 };
 
 /* ---------- hands, deck, bets ---------- */
-UI.pays = rows => el('table.pays', rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''));
+/* rows of [hand, payout, true when it pays less than usual] */
+UI.pays = rows => el('table.pays', rows.map(r => `<tr${r[2] ? ' class="less"' : ''}><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''));
 /* what the Blind pays, with this run's charms. Without a run: the casino's own table */
 UI.blindRows = run => { const out = []; for (let c = 1; c < 13; c++) { if (c > 9 && !(run && run.played[c])) continue; const v = run ? G.blindPay(run, c) : RR.BLIND[c]; if (v) out.push([RR.HANDS[c], RR.fmt(v) + ' to 1']); } return out; };
 UI.tabs = (list, at0) => {
@@ -210,16 +218,19 @@ UI.settings = () => {
 };
 
 /* ---------- payouts and rules: one dialog, with this run's numbers when there is a run ---------- */
+const MANY = { Straight: 'Straights', Flush: 'Flushes' };
 const paysTab = run => {
-  const m = run ? G.mods(run) : {}, open = run ? run.open : { trips: 1, pockets: 1 }, odds = run ? G.sideOdds(run) : null; let cut = false, low = false;
-  const line = (id, r, i) => { if (typeof r[1] !== 'number') return [r[0], r[1] + ' of the pot']; const v = odds ? odds[id][i] : r[1]; if (v !== r[1] && open[id]) { cut = true; if (v < 1) low = true; } return [r[0], RR.oddsText(v)]; };
-  const box = (id, name, text, rows, off) => el('section' + (off ? '.off' : ''), [el('h3', `<i class="spot" data-id="${id}"></i>${name}${off ? '<em>Shop perk opens it</em>' : ''}`), el('p', rich(text)), UI.pays(rows)]);
+  const m = run ? G.mods(run) : {}, open = run ? run.open : { trips: 1, pockets: 1 }, odds = run ? G.sideOdds(run) : null, easy = run ? G.easing(run).map(id => RR.CHARMS[id]) : [];
+  const line = (id, r, i) => { if (typeof r[1] !== 'number') return [r[0], r[1] + ' of the pot']; const v = odds ? odds[id][i] : r[1]; return [r[0], RR.oddsText(v), v < r[1]]; };
+  /* the charms that make some of these hands easy, and what that does to them */
+  const why = id => easy.filter(c => c.easy[id]).map(c => `<b>${c.name}:</b> ${c.easy[id].map(i => MANY[RR.SIDES[id].rows[i][0]]).join(' and ')} pay only 1 to 1`).join('. ');
+  const box = (id, name, text, rows, off) => el('section' + (off ? '.off' : ''), [el('h3', `<i class="spot" data-id="${id}"></i>${name}${off ? '<em>Shop perk opens it</em>' : ''}`), el('p', rich(text)), why(id) ? el('p.easy', why(id)) : null, UI.pays(rows)]);
   const grid = el('div.paygrid', [
     box('ante', 'Ante and Play', 'Win and both come back. The dealer also pays your Ante, if they have a pair or better.', [['Ante', `${1 + (m.anteUp || 0)} to 1`], ['Play', 'multiplies the hit']]),
     box('blind', 'Blind', `Always as big as the Ante. Win with one of these and it adds its chips to the hit.${m.guide ? ' Your Guide Dog brings it back when you lose.' : ''}`, UI.blindRows(run)),
     ...RR.SIDE_IDS.map(id => { const S = RR.SIDES[id]; return box(id, S.name, S.blurb + (id === 'jackpot' && run ? ` {h:${run.jackpot} chips} in it now.` : ''), S.rows.map((r, i) => line(id, r, i)), !open[id]); })
   ]);
-  return [el('p.lead', rich('Side bets are chips like any other bet, any amount you like. Hit one and it always pays, whether you win, lose or fold: the odds, plus the chips you bet.')), grid, cut ? el('p.note', `Your deck makes some of these hands more often than a clean one, so the House pays less on them. ${low ? '1 to 4 means 1 chip for every 4 you bet, and never less than 1. ' : ''}The odds are set when you sit down.`) : null].filter(Boolean);
+  return [el('p.lead', rich('Side bets are chips like any other bet, any amount you like. Hit one and it always pays, whether you win, lose or fold: the odds, plus the chips you bet.')), grid];
 };
 const ranksTab = run => {
   const rows = []; for (let c = 12; c >= 0; c--) { if (rare(run, c)) continue; const [P, M] = run ? G.payFor(run, c) : RR.PAY[c].base, S = RR.PAY[c].step; rows.push(el('div.rank', [el('div.mini', EXAMPLE[c].map(([r, s]) => UI.card({ r, s, b: null }, UI.wide && !UI.side ? 4.8 : 3.7))), el('div', `<b>${RR.HANDS[c]}</b><span><i class="tp">${RR.fmt(P)}</i> × <i class="tm">${RR.fmt(M)}</i></span><small>+${S[0]} and +${S[1]} a level</small>`)])); }
@@ -242,7 +253,7 @@ const rulesTab = run => {
     sec('Burns', `${['', 'Once', 'Twice', 'Three times', 'Four times', 'Five times', 'Six times'][burns] || burns + ' times'} a table you can burn up to two of your cards and draw new ones, any time before you raise.`),
     sec('Win chance', 'Your chance against every hand the dealer could hold, counted from the cards you have seen. You can hide it in Settings.'),
     sec('Side bets', 'Put chips on them before the deal, as many as you like. They pay on the cards alone: win, lose or fold, a side bet you hit is always paid. Some charms feed on them.'),
-    sec('Cheddar', `Money for the shop. Beat a dealer and {h:${T.kept} chips} you kept are worth {c:1}, and so are {h:${T.won} chips} you won on top. Every {c:5} you hold after a table earns {c:1} interest, up to {c:${cap}}.`),
+    sec('Cheddar', `Money for the shop. Beat a dealer and {h:${T.kept} chips} you kept are worth {c:1}, and so are {h:${T.won} chips} you won on top, up to {c:${T.wonMost}} a table. Every {c:5} you hold after a table earns {c:1} interest, up to {c:${cap}}.`),
     sec('Charms, tricks, perks and level-ups', 'The square under each one tells you which it is.', el('div.legend', [legend(UI.tile('thumb', '', 5), 'Charms', 'kc', 'work on every hand you win, from left to right. Drag them to change the order: {m:+Mult} first, then {x:×Mult}'), legend(UI.tile('peek', 't', 5), 'Tricks', 'kt', 'work once, when you use them. Click one to see what it does.'), legend(UI.tile('match', 'p', 5), 'Perks', 'kp', 'work by themselves and last the whole run. The Perks button up top lists yours.'), legend(UI.tile('sheet', 's', 5), 'Level-ups', 'ks', 'make one kind of hand worth more, for the whole run. The Hands button shows every level.')])),
     sec('The climb', 'Every dealer you beat gives you a pick of three. Five floors, three tables each, and the third is always a boss with a nasty house rule. Toro the Bull and the top stake raise the lowest Ante as you play; nobody else does. The shop opens after the second table and after each boss. The House Cat waits in the penthouse.'),
     keys])];

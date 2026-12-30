@@ -2,10 +2,9 @@
 require('../js/core.js'); require('../js/content.js'); require('../js/game.js');
 const RR = globalThis.RR, G = RR.G; let bad = 0, n = 0;
 const ok = (what, got, want) => { n++; if (got !== want) { bad++; console.log(`WRONG ${what}: got ${got}, want ${want}`); } };
-/* a clean deck gets the casino's own odds, so the hands below can use them right away */
+/* every deck gets the casino's own odds */
 const casino = {}; for (const k of RR.SIDE_IDS) if (!RR.SIDES[k].pot) casino[k] = RR.SIDES[k].rows.map(r => r[1]);
-for (let i = 0; i < 25; i++) { const R = G.newRun({ seed: 'O' + i }); R.phase = 'tables'; R.offer = { options: [{ d: 'goat', bounty: null }] }; G.sit(R, 0); ok('clean deck odds', JSON.stringify(R.fight.odds), JSON.stringify(casino)); }
-G.sideOdds = R => casino;
+for (let i = 0; i < 25; i++) { const R = G.newRun({ seed: 'O' + i }); R.phase = 'tables'; R.offer = { options: [{ d: 'goat', bounty: null }] }; G.sit(R, 0); if (i % 2) R.deck.forEach(c => { c.s = 1; c.r = 9 + c.id % 6; }); ok('the odds', JSON.stringify(G.sideOdds(R)), JSON.stringify(casino)); }
 /* '14h' = ace of hearts */
 const C = t => { const m = /^(\d+)([shcd])$/.exec(t); return [+m[1], 'shcd'.indexOf(m[2])]; };
 function table(o) {
