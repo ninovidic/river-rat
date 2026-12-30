@@ -1,0 +1,52 @@
+/* The clicking player shared by play.js and every.js. Runs inside the page: STEP() does one thing a visitor could do, and compares the screen with the engine whenever nothing is moving */
+module.exports = `(()=>{ const G=RR.G, UI=RR.UI, vis=e=>e&&e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden', $=s=>Array.from(document.querySelectorAll(s)).filter(vis), pick=l=>l[Math.floor(Math.random()*l.length)];
+  const log=window.LOG={hands:0,tables:0,runs:0,wins:0,won:0,blind:0,sides:0,bets:0,clears:0,shut:0,allin:0,overtime:0,stacked:0,tricks:0,burns:0,packs:0,bought:0,rerolls:0,sold:0,deepest:0,bad:[],dealers:{},results:{},screens:{}}; let lastF=null,lastHand=-1,seenEnd=null;
+  const bad=m=>{const r=UI.run,f=r&&r.fight; const t=m+' ['+UI.screen+(r?' seed '+r.seed+' f'+r.floor+'t'+r.table+(f?' '+f.d+' hand '+f.hand:''):'')+']'; if(log.bad.length<25&&!log.bad.includes(t))log.bad.push(t);};
+  const check=()=>{ /* only when nothing is moving */
+    if(UI.screen==='table'){const s=UI.table.state(),f=s.f,h=f.h,r=s.run,q=s.q; if(s.busy||s.dead||f.over||r.phase!=='table')return;
+      const num=(e)=>parseInt(e.textContent.replace(/[^0-9-]/g,''),10)||0;
+      const lay=G.betting(r),own=lay?G.inFront(r):f.stack; if(num(q.stackN)!==own)bad('stack shows '+q.stackN.textContent+' but is '+own+' of '+f.stack);
+      if(q.top.querySelector('.purse b').textContent!==String(r.cheddar))bad('purse shows '+q.top.querySelector('.purse b').textContent+' but is '+r.cheddar);
+      if(q.bank.querySelector('b').textContent!==RR.fmt(f.bank)+' / '+RR.fmt(f.bankMax))bad('bank shows '+q.bank.querySelector('b').textContent+' but is '+f.bank+'/'+f.bankMax);
+      const live=h&&h.stage!=='end',last=G.perAnte(r)-1-G.blindFor(r,1),want=lay?Object.assign({ante:r.ante,blind:G.blindFor(r,r.ante),play:0},r.side):live?Object.assign({ante:h.ante,blind:h.blind,play:h.play},h.side):{};
+      for(const k in q.circ){const e=q.circ[k].el,v=want[k]||0,t=k==='play'&&lay?G.reach(r)+'X':v?RR.fmt(v):''; if(q.circ[k].amt.textContent!==t)bad(k+' circle shows "'+q.circ[k].amt.textContent+'" not "'+t+'"'); if(e.classList.contains('on')!==v>0)bad(k+' circle on='+!v+' with '+v);}
+      if(lay&&(own<r.ante*last||r.ante<1))bad('only '+own+' chips kept for the last raise with an Ante of '+r.ante);
+      if(lay!==q.bets.classList.contains('open'))bad('circles open='+!lay);
+      if(G.canAct(r)){const R=$('.act .raise')[0],c=G.raiseCost(r,h.stage),shut=h.stage==='river'&&!!G.rule(r).noRiver; if(!R!==shut)bad('raise button missing or wrong at '+h.stage); if(R){if((R.getAttribute('aria-disabled')==='true')!==(c>f.stack))bad('raise for '+c+' with '+f.stack+' chips: '+R.textContent); if(num(R.querySelector('small'))!==c)bad('raise says '+R.textContent+' but costs '+c);} if(!G.canCheck(r)&&!G.canRaise(r))bad('neither check nor raise, '+f.stack+' chips');}
+      if(!live&&!lay)bad('nothing to do at the table');
+      if(live){const got={hole:[],board:[],dealer:[]}; for(const c of s.cards.values()){(got[c.place]||[]).push(c.id); const up=c.flip<1&&c.next!=null?c.next:c.up; if(c.place==='hole'&&up!==!(h.dark||(h.hideHole&&c.i===1)))bad('hole card '+c.i+' up='+up); if(c.place==='dealer'&&c.i<h.dealer.length&&up&&h.seen.indexOf(c.id)<0)bad('dealer card shown that should be hidden'); if(c.up&&!c.el.classList.contains('preview')){const d=G.anyCard(r,c.id); if(d&&JSON.stringify([d.r,d.s,d.b])!==JSON.stringify([c.d.r,c.d.s,c.d.b]))bad('card face '+JSON.stringify([c.d.r,c.d.s,c.d.b])+' vs '+JSON.stringify([d.r,d.s,d.b])); if(RR.buffsOn(c.d).length>1){log.stacked++; if(c.fire.hidden)bad('no fire on a card with '+RR.buffsOn(c.d).length+' buffs');} else if(!c.fire.hidden)bad('fire on a card without several buffs');}}
+        const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x)); if(!same(got.hole,h.hole))bad('hole '+got.hole+' vs '+h.hole); if(!same(got.board,h.board.concat(h.next)))bad('board '+got.board+' vs '+h.board+' next '+h.next); if(!same(got.dealer,h.dealer.concat(h.extra)))bad('dealer '+got.dealer+' vs '+h.dealer.concat(h.extra));
+        if(!$('.act .btn').length&&!h.choose)bad('no buttons'); }
+      else if(!$('.act .btn').length)bad('no deal button');
+      const mine=new Set(Array.from(s.cards.values(),c=>c.el)); document.querySelectorAll('.card').forEach(e=>{if(mine.has(e))return; e._gone=e._gone||Date.now(); if(Date.now()-e._gone>1500)bad('stray card left on the table: '+e.getAttribute('aria-label'));});
+    } else if(UI.run&&['shop','tables','pick','cash'].includes(UI.screen)&&UI.screen!=='cash'){const p=document.querySelector('.purse b'); if(p&&p.textContent!==String(UI.run.cheddar))bad('purse shows '+p.textContent+' but is '+UI.run.cheddar);}
+    const a=document.querySelector('#app'),W=a.clientWidth; if(a.scrollWidth-W>1&&!document.querySelector('.come,.drop,.taken,.slam,.jig,.proc,.gain')){const o=Array.from(document.querySelectorAll('#app *')).filter(e=>e.getBoundingClientRect().right>W+1&&!e.closest('.cards,.banner')).pop(); if(o){const c=[];for(let z=o;z&&z.id!=='app';z=z.parentElement)c.push(z.className||z.tagName);bad('sideways overflow by '+c.slice(0,4).join(' < ')+' "'+o.textContent.slice(0,30)+'"');}}
+    if(document.querySelectorAll('#pops > *').length>40)bad('pops pile up '+document.querySelectorAll('#pops > *').length);
+    if(/undefined|NaN|\\[object|\\{[a-z]:/.test(document.body.innerText))bad('odd text: '+(document.body.innerText.match(/.{0,40}(undefined|NaN|\\[object|\\{[a-z]:).{0,30}/)||[])[0]);
+  };
+  const offers=()=>{const o=$('.offer:not(.wait):not(.drop):not(.taken)'),ok=$('.foot .go').pop(); if(!o.length||!ok)return false; const on=o.find(e=>e.classList.contains('on')); if(!on){pick(o).click();return true;} ok.click(); window._tries=(window._tries||0)+1; if(window._tries>3){window._tries=0;const sk=$('.foot .grey').pop(); if(sk){sk.click();return true;} const c=pick($('.charm')); if(c)c.click();} return true;};
+  window.CHECK=()=>{if(!UI.moving)check();return log.bad;};
+  window.STEP=()=>{ const s=UI.screen,run=UI.run; log.screens[s]=(log.screens[s]||0)+1; const M=UI.topModal(); check();
+    if($('.change').length){return 'change';}
+    if($('.opening').length){log.packs++; return offers()?'pack':'opening';}
+    if(M){ const pc=$('.pickcard'); if(pc.length){pick(pc).click();return 'pickcard';} const c=$('.modal .close')[0]; if(c){c.click();return 'close';} const f=$('.modal .go')[0]; if(f)f.click(); return 'modal'; }
+    if(s==='title'){ $('.first')[0].click(); return 'title'; }
+    if(s==='setup'){ if(window.RAT){const e=$('.rat')[RR.RAT_IDS.indexOf(window.RAT)]; if(e)e.click();} $('.foot .go')[0].click(); return 'setup'; }
+    if(s==='pick'){ window._pk=(window._pk||0)+1; return offers()?'offer':'wait'; }
+    if(s==='tables'){ if(Math.random()<.3){const c=pick($('.charm')); if(c){c.click();return 'peekcharm';}} UI.untip(); pick($('.seat')).click(); return 'sit'; }
+    if(s==='cash'){ $('.slip .go')[0].click(); log.tables++; return 'cash'; }
+    if(s==='over'){ if(log._o!==run.seed){log._o=run.seed;log.runs++;log.deepest=Math.max(log.deepest,run.floor*3+run.table);} $('.foot .go')[0].click(); return 'over'; }
+    if(s==='won'){ if(log._w!==run.seed){log._w=run.seed;log.won++;} $('.foot .go')[0].click(); return 'won'; }
+    if(s==='shop'&&window.NOSHOP&&Math.random()<.8){ $('.foot .go')[0].click(); return 'leave'; }
+    if(s==='shop'){ window._sh=(window._sh||0)+1; if(window._sh>14){window._sh=0;$('.foot .go')[0].click();return 'leave';} const p=$('.ware .price:not(.poor)'); const x=Math.random(); if(p.length&&x<.7){log.bought++;pick(p).click();return 'buy';} if(x<.8&&run.cheddar>=G.rollCost(run)){log.rerolls++;$('.foot .blue')[0].click();return 'reroll';} if(x<.86&&run.charms.length>=G.slots(run)){const c=pick($('.charm')); c.click(); const b=$('.tip .gold')[0]; if(b){log.sold++;b.click();} return 'sell';} UI.untip(); return 'browse'; }
+    if(s==='table'){ const T=UI.table.state(),f=T.f,h=f.h; if(T.dead)return 'dead'; if(T.busy||f.over||run.phase!=='table'){ if(Math.random()<.02)document.querySelector('.table').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); return 'busy'; }
+      if(lastF!==f){lastF=f;log.dealers[f.d]=(log.dealers[f.d]||0)+1;}
+      if(h&&h.stage==='end'&&seenEnd!==f.hand+f.d){seenEnd=f.hand+f.d;log.hands++;log.results[h.result]=(log.results[h.result]||0)+1;if(h.result==='win'){log.wins++;if(G.blindPay(run,h.mineCat))log.blind++;}}
+      const act=re=>$('.act .btn').find(b=>re.test(b.textContent));
+      if(!h||h.stage==='end'){ const x=Math.random(); if(x<.5&&window.BETS!==0){ const ch=pick($('.chipv')); if(ch&&x<.12){ch.click();return 'chip';} const c=pick($('.bet')); if(!c)bad('no circles'); else if(x<.36){c.click();log.bets++;if(c.dataset.id!=='ante'&&c.dataset.id!=='blind')log.sides++;return 'bet';} else if(x<.47){c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));return 'less';} else {const cl=$('.act .clear')[0]; if(cl){cl.click();log.clears++;if(G.sideTotal(run)||run.ante!==G.minAnte(run))bad('Clear left something');return 'clear';}} } if(G.fee(run))log.overtime++; UI.untip(); const d=act(/^Deal|^Next hand/); if(!d){bad('cannot deal');return 'stuck';} d.click(); return 'deal'; }
+      if(run.tricks.length&&Math.random()<.12){const c=pick($('.trick')); if(c){c.click();const u=$('.tip .red')[0]; if(u){u.click();log.tricks++; if(document.querySelector('.arming')){const k=pick($('.card').filter(e=>{const z=Array.from(T.cards.values()).find(v=>v.el===e);return z&&z.place==='hole';})); if(k)k.click();} return 'trick';} UI.untip();}}
+      const r=G.odds(run).step(160),eq=r.win+r.tie/2,B=act(/^Burn/),R=act(/^Raise/),C=act(/^Check/),F=act(/^Fold/),P=act(/^Peek/);
+      if(P&&Math.random()<.5){P.click();return 'peek';}
+      if(B&&B.getAttribute('aria-disabled')!=='true'&&eq<.44&&Math.random()<.6){const hc=Array.from(T.cards.values()).filter(c=>c.place==='hole').sort((a,b)=>a.d.r-b.d.r); if(hc[0]&&!hc[0].el.classList.contains('dim')){hc[0].el.click(); const b2=act(/^Burn 1/); if(b2){b2.click();log.burns++;return 'burn';} bad('burn button did not arm');}}
+      if(R&&R.getAttribute('aria-disabled')==='true'){log.shut++;if(Math.random()<.2){R.click();return 'shut';}} else if(R&&eq>=(h.stage==='pre'?.55:h.stage==='flop'?.56:.36)){if(G.raiseCost(run,h.stage)===f.stack)log.allin++;R.click();return 'raise';} if(C){C.click();return 'check';} if(F){F.click();return 'fold';} if(R){R.click();return 'raise';} return 'none'; }
+    return 'other '+s; }; })()`;
