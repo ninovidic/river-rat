@@ -50,6 +50,7 @@ function build(app, r) {
   app.append(box);
   stopLoop = FX.each(loop); UI.leave = () => { dead = true; stopLoop(); A.heat = 0; };
   UI.menu = () => UI.gameMenu(run);
+  for (const e of [face.el, q.bubble]) e.addEventListener('click', () => { if (!q.bubble.hidden) { hush(); sound('drop'); } });
   T.resize(); charms(); circles(); paintNumbers(); sync(true); controls(); keys();
   if (f.over || run.phase !== 'table') { finish(); return; }
   if (!f.hand) { UI.kick(q.scene, 'enter'); root.setTimeout(() => { if (!dead) say(introLine(), true); }, 420); }
@@ -281,11 +282,13 @@ const potLabel = () => { if (q.circ.jackpot) UI.$('small', q.circ.jackpot.el).te
 /* ---------- speech and banners ---------- */
 const PITCH = { fish: 330, donkey: 150, pigeon: 360, turtle: 120, raccoon: 260, armadillo: 220, goat: 280, fox: 300, hyena: 380, magpie: 420, owl: 180, bat: 240, porcupine: 210, skunk: 350, snake: 230, chameleon: 310, weasels: 400, bull: 110, mole: 170, hippo: 100, octopus: 200, peacock: 390, vulture: 160, monkey: 370, raven: 140, elephant: 125, spider: 290, whale: 95, croc: 130, shark: 145, cat: 190 };
 async function say(text, hold) {
-  const id = ++sayId, b = q.bubble, s = b.firstChild; if (!text) { b.hidden = true; return; }
+  if (!text) { hush(); return; } const id = ++sayId, b = q.bubble, s = b.firstChild; q.scene.classList.add('talks');
   s.innerHTML = rich(text); const full = s.textContent; b.hidden = false; b.style.setProperty('--n', full.length); UI.kick(b, 'in'); face.talk = Math.max(4, Math.min(22, Math.round(full.length / 3)));
   for (let i = 0; i < Math.min(16, Math.ceil(full.length / 4)); i++) { if (id !== sayId || dead) return; sound('voice', { p: PITCH[f.d] || 220 }); await new Promise(k => root.setTimeout(k, 62)); }
-  if (hold) return; await new Promise(k => root.setTimeout(k, 1100 + full.length * 32)); if (id === sayId && !dead) b.hidden = true;
+  if (hold) return; await new Promise(k => root.setTimeout(k, 1100 + full.length * 32)); if (id === sayId && !dead) hush();
 }
+/* the bubble goes away: by itself after a while, or at once when you click it or the dealer */
+function hush() { sayId++; q.bubble.hidden = true; face.talk = 0; q.scene.classList.remove('talks'); }
 T.say = say;
 let noteT = 0;
 function note(text, ms) { const n = q.note || (q.note = el('div.anote', null, { role: 'status' })); n.innerHTML = rich(text); n.style.setProperty('--dx', '0px'); q.act.append(n); UI.kick(n, 'in'); const a = q.act.getBoundingClientRect(), mid = a.left + a.width / 2, half = n.offsetWidth / 2 + 8, v = UI.view(); n.style.setProperty('--dx', Math.max(v.l + half, Math.min(v.r - half, mid)) - mid + 'px'); root.clearTimeout(noteT); noteT = root.setTimeout(() => n.remove(), ms || 1900); }
@@ -324,7 +327,7 @@ function controls() {
 const tooDear = () => `That takes {h:${chips(G.raiseCost(run, f.h.stage))}} and you have {h:${f.stack}}. Check now, a later raise costs less`;
 function charmsState() { for (const e of q.charms.children) e.classList.toggle('webbed', !!(f.h && f.h.stage !== 'end' && f.h.webbed && +e.dataset.uid === f.h.webbed)); }
 function keys() {
-  UI.keys = { Space: () => { if (busy) { UI.rush = 4; return; } deal(); }, Enter: deal, ArrowUp: () => { if (betting()) stake('ante', 1, 1); }, ArrowDown: () => { if (betting()) stake('ante', -1, 1); }, R: () => { if (busy) return; if (G.canRaise(run)) raise(); else if (G.canAct(run) && f.stack < G.raiseCost(run, f.h.stage)) { sound('nope'); note(tooDear(), 3000); } }, C: () => { if (!busy && G.canCheck(run)) check(); else if (!busy && G.canFold(run)) act(() => G.fold(run)); }, F: () => { if (!busy && G.canFold(run)) act(() => G.fold(run)); }, B: () => { if (!busy) burn(); }, D: () => UI.deckView(run), H: () => UI.runInfo(run), P: () => UI.rules(run) };
+  UI.keys = { Space: () => { if (busy) { UI.rush = 4; return; } deal(); }, Enter: deal, ArrowUp: () => { if (betting()) stake('ante', 1, 1); }, ArrowDown: () => { if (betting()) stake('ante', -1, 1); }, R: () => { if (busy) return; if (G.canRaise(run)) raise(); else if (G.canAct(run) && f.stack < G.raiseCost(run, f.h.stage)) { sound('nope'); note(tooDear(), 3000); } }, C: () => { if (!busy && G.canCheck(run)) check(); else if (!busy && G.canFold(run)) act(() => G.fold(run)); }, F: () => { if (!busy && G.canFold(run)) act(() => G.fold(run)); }, B: () => { if (!busy) burn(); }, D: () => UI.deckView(run), H: () => UI.runInfo(run), K: () => UI.perks(run), P: () => UI.rules(run) };
   for (let i = 1; i <= 4; i++) UI.keys[i] = () => { const c = inPlace('hole')[i - 1]; if (c) tapCard(c); };
 }
 function tapCard(c) {
@@ -423,13 +426,14 @@ const EV = {
   async peeked() { for (const c of inPlace('hole')) if (!c.up && !(f.h.hideHole && c.i === 1)) { turn(c, true); await wait(150); } await wait(120); preview(); },
   async side(e) {
     const c = q.circ[e.id]; if (!c) return; const p = at(c.el), pot = e.id === 'jackpot', big = pot || e.rate >= 20; c.el.classList.add('win'); sound(big ? 'jackpot' : 'side'); FX.burst('chip', p.x, p.y, { n: Math.min(40, 8 + e.win), up: 120, v: 90 }); FX.burst('star', p.x, p.y, { n: 12, v: 80 }); FX.ring(p.x, p.y, '#ffd23f'); FX.pulse(0.3); if (big) { FX.shake(0.4); banner(pot ? 'Jackpot' : e.name, 'gold', `${RR.SIDES[e.id].name} pays {h:${chips(e.win)}}`, 1700); }
-    popAt(c.el, `+${RR.fmt(e.win)}`, 'chips big', 1400); UI.pop(p.x, p.top - p.h * 0.75, pot ? `${e.rate} of the pot` : `${esc(e.name)}, ${e.rate} to 1`, 'plain', 1400); await wait(big ? 820 : 400); FX.fly('chip', p, at(q.stack), { n: Math.min(14, e.win), done: i => { if (i % 2 === 0) sound('chip', { n: i / 2 }); } }); await wait(340); view.stack = e.now; paintStack(); UI.kick(q.stack, 'gain'); put(e.id, 0); potLabel(); c.el.classList.remove('win');
+    popAt(c.el, `+${RR.fmt(e.win)}`, 'chips big', 1400); UI.pop(p.x, p.top - p.h * 0.75, pot ? `${e.rate} of the pot` : `${esc(e.name)}, ${RR.oddsText(e.rate)}`, 'plain', 1400); await wait(big ? 820 : 400); FX.fly('chip', p, at(q.stack), { n: Math.min(14, e.win), done: i => { if (i % 2 === 0) sound('chip', { n: i / 2 }); } }); await wait(340); view.stack = e.now; paintStack(); UI.kick(q.stack, 'gain'); put(e.id, 0); potLabel(); c.el.classList.remove('win');
   },
   async sidelost(e) {
     const c = q.circ[e.id]; if (!c) return; const p = at(c.el), dog = e.back && charmWith('comp'); if (e.back) FX.fly('chip', p, at(q.stack), { n: Math.min(5, e.back) }); if (e.back < e.stake) FX.fly('chip', p, at(face.el), { n: Math.min(5, e.stake - e.back), d: 0.3 }); put(e.id, 0); UI.kick(c.el, 'lost'); sound(e.back ? 'chip' : 'drop');
     if (e.back) { popAt(c.el, `${e.back} back`, 'plain', 1200); if (dog) UI.kick(dog, 'jig'); view.stack = e.now; paintStack(); } await wait(e.back ? 260 : 110);
   },
-  async sideback(e) { const c = q.circ[e.id]; if (!c) return; FX.fly('chip', at(c.el), at(q.stack), { n: Math.min(6, e.v) }); popAt(c.el, `${nameOf(e.id)} back`, 'plain', 1200); put(e.id, 0); potLabel(); sound('chip', { n: 1 }); view.stack = e.now; paintStack(); await wait(220); },
+  /* lost: the dealer already had these chips */
+  async sideback(e) { const c = q.circ[e.id]; if (!c) return; FX.fly('chip', at(e.lost ? face.el : c.el), at(q.stack), { n: Math.min(6, e.v) }); popAt(c.el, `${e.v} back`, 'plain', 1200); put(e.id, 0); potLabel(); sound('chip', { n: 1 }); view.stack = e.now; paintStack(); await wait(220); },
   async charm(e) { const c = charmEl(e.uid); if (!c) return; UI.kick(c, 'jig'); sound('charm'); popAt(c, esc(e.say), 'plain'); refreshBadge(e.uid); await wait(230); },
   async check() { sound('thud'); await wait(120); },
   async board(e) {
@@ -452,11 +456,13 @@ const EV = {
     await wait(330); const n = make(e.now, e.place, e.i, false, spot(q.shoe)); sound('card'); await wait(210); if (!e.hidden) turn(n, true); await wait(210); preview(); UI.$('b', q.shoe).textContent = f.shoe.length;
   },
   async buffed(e) { const c = cards.get(e.id); if (!c) return; c.d = Object.assign({}, c.d, { b: Object.assign({}, c.d.b, { [e.b]: e.l }) }); draw(c); UI.kick(c.el, 'proc'); const p = at(c.el), b = BFX[e.b] || ['star', 'sparkle', 16, 60]; FX.burst(b[0], p.x, p.y, { n: 22, up: b[3], w: p.w, h: p.h }); FX.ring(p.x, p.y, '#ffffff'); sound('levelup'); popAt(c.el, RR.BUFFS[e.b].name + (e.l > 1 ? ' level ' + e.l : ''), 'gold', 1300); await wait(560); },
-  async fold() {
-    A.heat = 0; sound('fold'); inPlace('hole').forEach(c => c.el.classList.add('dim')); await wait(200);
+  /* the hand is over before the whole board was out, but side bets still ride on it */
+  async runout() { A.heat = 0; if (f.h.result === 'fold') { sound('fold'); inPlace('hole').forEach(c => c.el.classList.add('dim')); } banner('Side bets', 'plain', 'The rest of the board comes out for them', 1300); await wait(700); },
+  async fold(e) {
+    A.heat = 0; if (!e.early) { sound('fold'); inPlace('hole').forEach(c => c.el.classList.add('dim')); } await wait(200);
     /* turn the dealer's cards over anyway: was it a good fold? */
-    const theirs = inPlace('dealer'); for (const c of theirs) if (!c.up) { turn(c, true); await wait(110); }
-    if (f.h.stage === 'end' && f.h.board.length === 5) { const b = f.h.board.map(id => G.anyCard(run, id)), nog = l => l.filter(c => c && !RR.lv(c, 'ghost')), hk = nog(f.h.dealer.concat(f.h.extra).map(id => G.anyCard(run, id)).concat(b)), mk = f.h.hole.map(id => G.anyCard(run, id)).concat(b), y = RR.handKey(hk, hk.length, RR.NOMODS), x = RR.handKey(mk, mk.length, G.handMods(G.mods(run))); tag(esc(T.describe(y))); banner(x > y ? 'You were ahead' : 'Good fold', x > y ? 'bad' : 'plain', x > y ? `${T.describe(x)} beats ${T.describe(y)}` : `${D.name} had ${T.describe(y)}`, 1500); if (x > y) face.set('happy', 14); } else banner('Fold', 'plain'); await wait(620);
+    for (const c of inPlace('dealer')) { const s = e.suit >= 0 && c.d.s !== e.suit; if (s) c.d = Object.assign({}, c.d, { s: e.suit }); if (!c.up) { turn(c, true); await wait(110); } else if (s) draw(c); }
+    if (e.me) { const x = e.me, y = e.him; tag(esc(T.describe(y))); banner(x > y ? 'You were ahead' : 'Good fold', x > y ? 'bad' : 'plain', x > y ? `${T.describe(x)} beats ${T.describe(y)}` : `${D.name} had ${T.describe(y)}`, 1500); if (x > y) face.set('happy', 14); } else banner('Fold', 'plain'); await wait(620);
   },
   async chips(e) {
     if (e.card != null || e.uid) { view.stack = e.now; const s = source(e); buffFx(e, s); popAt(s, '+' + chips(e.v), 'chips'); FX.fly('chip', at(s), at(q.stack), { n: Math.min(8, e.v) }); paintStack(); step++; await wait(beat()); return; }
@@ -552,7 +558,7 @@ const EV = {
   async switch(e) { const a = cards.get(e.mine), b = cards.get(e.theirs); if (!a || !b) { sync(); return; } a.place = 'dealer'; a.i = e.k; b.place = 'hole'; b.i = e.i; seat(a); seat(b); sound('card'); await wait(320); turn(b, true); await wait(320); preview(); },
   async choose() { await wait(100); },
   async chosen(e) { const c = cards.get(e.old); if (c) sweep([c]); await wait(160); const n = make(e.now, 'hole', e.i, false, spot(q.shoe)); sound('card'); await wait(220); if (!e.hidden) turn(n, true); await wait(260); preview(); },
-  async misdeal() { banner('Misdeal', 'plain', 'Nobody saw that'); sweep(Array.from(cards.values())); sound('shuffle'); await wait(700); },
+  async misdeal() { banner('Misdeal', 'plain', 'Every chip comes back'); sweep(Array.from(cards.values())); sound('shuffle'); await wait(700); },
   async reboard(e) { sweep(e.old.map(id => cards.get(id)).filter(Boolean)); sound('shuffle'); await wait(320); for (let k = 0; k < e.ids.length; k++) { make(e.ids[k], 'board', k, false, spot(q.shoe)); sound('card'); await wait(70); } await wait(130); for (const id of e.ids) { turn(cards.get(id), true); await wait(110); } await wait(160); preview(); },
   async next(e) { for (let k = 0; k < e.ids.length; k++) { const c = make(e.ids[k], 'board', e.from + k, true, spot(q.tricks)); c.el.classList.add('preview'); sound('ghost'); await wait(170); } await wait(260); },
   async shred(e) { const c = cards.get(e.old); if (c) { const r = c.el.getBoundingClientRect(); FX.shatter(c.px, r, { v: 18, up: 0, g: 60 }); drop(c); sound('rip'); } await wait(420); const n = make(e.now, 'hole', e.i, false, spot(q.shoe)); sound('card'); await wait(210); if (!e.hidden) turn(n, true); await wait(240); preview(); },
@@ -585,11 +591,11 @@ function tutor() {
   else if (h && h.stage === 'flop') once('flop', 'Raising now is {r:2X} your Ante. Wait for the last two cards and it\'s only {r:1X}. The win chance is bottom right.');
   else if (h && h.stage === 'river') once('river', 'Last call! Raise {r:1X}, you always have the chips for that. Or fold and lose just the Ante and the {b:Blind}.');
 }
-const afterHandTips = () => { const K = UI.meta.hints; if (!run.tutorial || K.done || f.d !== 'fish' || !f.h) return; if (f.h.result === 'win' && !K.won) { K.won = 1; say('Ow! {p:Pot} times {m:Mult} times the chips you raised came off my bankroll. A bigger Ante hits harder!', true); } else if (f.hand >= 2 && !K.blind) { K.blind = 1; say('Win with a Straight or better and the {b:Blind} pays too. A Full House adds three chips to the hit for each one on it. Ouch.', true); UI.kick(q.circ.blind.el, 'look'); } else if (f.hand >= 3 && !K.sides) { K.sides = 1; say('Those circles? Side bets. Trips pays on three of a kind, even if you lose. Any amount you like. The Rules button up top has every payout.', true); UI.kick(q.bets, 'look'); } else if (G.timeLeft(run) === 1 && !K.clock) { K.clock = 1; say(`Last regular hand! After hand ${G.time(run)} it's overtime, and each hand costs a fee: 1 chip, then 2, then 3.`, true); } UI.saveMeta(); };
+const afterHandTips = () => { const K = UI.meta.hints; if (!run.tutorial || K.done || f.d !== 'fish' || !f.h) return; if (f.h.result === 'win' && !K.won) { K.won = 1; say('Ow! {p:Pot} times {m:Mult} times the chips you raised came off my bankroll. A bigger Ante hits harder!', true); } else if (f.hand >= 2 && !K.blind) { K.blind = 1; say('Win with a Straight or better and the {b:Blind} pays too. A Full House adds three chips to the hit for each one on it. Ouch.', true); UI.kick(q.circ.blind.el, 'look'); } else if (f.hand >= 3 && !K.sides) { K.sides = 1; say('Those circles? Side bets. Trips pays on three of a kind, even if you lose or fold. Any amount you like. The Rules button up top has every payout.', true); UI.kick(q.bets, 'look'); } else if (G.timeLeft(run) === 1 && !K.clock) { K.clock = 1; say(`Last regular hand! After hand ${G.time(run)} it's overtime, and each hand costs a fee: 1 chip, then 2, then 3.`, true); } UI.saveMeta(); };
 /* how betting works, once, for everybody */
 const TOUCH = root.matchMedia && !root.matchMedia('(hover: hover)').matches;
 const firstBet = () => { const K = UI.meta.hints; if (K.bets) return; K.bets = 1; UI.saveMeta(); root.setTimeout(() => { if (!dead && !busy && betting()) { note(TOUCH ? 'Tap a circle to add chips. Press and hold to take them back' : 'Click a circle to add chips, right click to take them back', 6500); UI.kick(q.circ.ante.el, 'look'); UI.kick(q.circ.blind.el, 'look'); } }, 1500); };
 const _controls = controls; controls = function () { _controls(); if (!dead && !busy && betting()) { firstBet(); afterHandTips(); } };
-doc.addEventListener('pointerdown', e => { if (!dead && busy && box && box.contains(e.target) && !e.target.closest('.top')) UI.rush = 3.2; });
+doc.addEventListener('pointerdown', e => { if (!dead && busy && box && box.contains(e.target) && !e.target.closest('.top, .bubble, .talks .face')) UI.rush = 3.2; });
 T.state = () => ({ run, f, busy, dead, cards, sel, view, q, laid, held }); T.act = act; T.do = { deal, check, raise, burn, tapCard, useTrick, stake, clear, fold: () => act(() => G.fold(run)) }; T.note = note;
 })(typeof window !== 'undefined' ? window : globalThis);

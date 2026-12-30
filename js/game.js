@@ -301,7 +301,7 @@ G.deal = function (run) {
   const fee = G.fee(run);
   if (fee) { f.stack -= fee; ev.push({ t: 'chips', v: -fee, now: f.stack, why: 'Overtime' }); }
   f.hand++; run.stats.hands++;
-  const h = f.h = { stage: 'pre', ante: run.ante, blind: G.blindFor(run, run.ante), play: 0, hole: [], board: [], dealer: [], seen: [], extra: [], next: [], burnedIds: [], checks: 0, burned: 0, raise: 0, raisedAt: '', catAtRaise: null, side: {}, paid: {}, sideHits: 0, riding: 0, sideWon: 0,
+  const h = f.h = { stage: 'pre', ante: run.ante, blind: G.blindFor(run, run.ante), play: 0, hole: [], board: [], dealer: [], seen: [], extra: [], next: [], burnedIds: [], checks: 0, burned: 0, raise: 0, raisedAt: '', catAtRaise: null, side: {}, paid: {}, gone: {}, comped: 0, fee, squeezed: 0, sideHits: 0, riding: 0, sideWon: 0,
     hideHole: 0, hideFlop: 0, dark: 0, stink: -1, webbed: 0, snuffed: 0, double: 0, penny: 0, spike: 0, sizes: null, result: '', choose: null };
   for (const k of RR.SIDE_IDS) if (run.open[k] && run.side[k]) { h.side[k] = h.paid[k] = run.side[k]; h.riding += run.side[k]; }
   f.stack -= h.ante + h.blind + h.riding; run.stats.sideBet += h.riding;
@@ -339,11 +339,12 @@ G.flopRow = function (a, b, c) {
   return st && suits ? 4 : k[0] === k[2] ? 3 : st ? 2 : suits ? 1 : k[0] === k[1] || k[1] === k[2] ? 0 : -1;
 };
 /* Casino odds are made for a casino deck. A doctored deck hits side bets far more often, so the House shortens the odds until
-   a chip there is worth about a chip again, and hands you make nearly every time don't pay at all (0).
+   a chip there is worth about a chip again. A line never stops paying: a hand you make nearly every time still pays 1 to 5.
    Worked out when you sit down, so nothing changes while you are at a table. */
+const casinoOdds = v => v >= 0.75 ? Math.max(1, Math.round(v)) : 1 / Math.min(5, Math.max(2, Math.round(1 / v)));
 G.sideOdds = function (run) {
   const f = run.phase === 'table' && run.fight;
-  if (f && f.odds) return f.odds;
+  if (f && f.odds && RR.SIDE_IDS.every(k => !f.odds[k] || f.odds[k].every(Boolean))) return f.odds; /* tables from older versions have lines that pay nothing: work those out again */
   const m = G.mods(run), hm = G.handMods(m), deck = run.deck.slice(), hole = 2 + m.hole, N = T.oddsHands, hits = {}, odds = {};
   const rand = RR.mulberry(RR.hash(run.seed + '|odds|' + deck.map(c => c.r * 4 + c.s + (lv(c, 'wild') ? 100 : 0)).join()));
   for (const k of RR.SIDE_IDS) hits[k] = RR.SIDES[k].rows.map(() => 0);
@@ -355,10 +356,9 @@ G.sideOdds = function (run) {
     if (me !== him) hit('bad', badRow(keyCat(Math.min(me, him))));
   }
   for (const k of RR.SIDE_IDS) if (!RR.SIDES[k].pot) {
-    const rows = RR.SIDES[k].rows, back = list => list.reduce((sum, v, i) => sum + (v ? hits[k][i] * (v + 1) : 0), 0) / N;
-    let from = 0, x = 1; const cut = () => rows.map((r, i) => i < from ? 0 : Math.max(1, Math.round(r[1] * x)));
-    x = 0; while (from < rows.length - 1 && back(cut()) > T.fair) from++; /* too easy even at 1 to 1 */
-    x = from ? 3 : 1; while (x > 0.03 && back(cut()) > T.fair) x *= 0.95;
+    const back = list => list.reduce((sum, v, i) => sum + hits[k][i] * (v + 1), 0) / N;
+    let x = 1; const cut = () => RR.SIDES[k].rows.map(r => casinoOdds(r[1] * x));
+    while (x > 0.003 && back(cut()) > T.fair) x *= 0.95;
     odds[k] = cut();
   }
   if (f) f.odds = odds;
@@ -374,31 +374,52 @@ function sideWins(run, ev, id, name, rate, win) {
 }
 function sideLoses(run, ev, id) {
   const f = run.fight, h = f.h, stake = h.side[id], back = G.mods(run).comp ? Math.min(stake, 5 - f.comped) : 0;
-  h.side[id] = h.paid[id] = 0; f.comped += back; f.stack += back;
+  h.side[id] = h.paid[id] = 0; f.comped += back; f.stack += back; run.stats.sideBet -= back;
+  if (h.gone) { h.gone[id] = stake - back; h.comped += back; } /* Misdeal can still undo it */
   ev.push({ t: 'sidelost', id, stake, back, now: f.stack });
 }
-function sidePays(run, ev, id, row) {
+/* the bet comes back without having won or lost */
+function sideReturns(run, ev, id, v, lost) {
+  const f = run.fight, h = f.h;
+  h.side[id] = h.paid[id] = 0; f.stack += v; run.stats.sideBet -= v;
+  ev.push({ t: 'sideback', id, v, lost: !!lost, now: f.stack });
+}
+/* A hand on the pay table always pays: the chips you bet, plus the odds, plus at least one chip. */
+function sidePays(run, ev, id, row, name) {
   const stake = run.fight.h.side[id];
   if (!stake) return;
-  const rate = row < 0 ? 0 : G.sideOdds(run)[id][row];
-  if (!rate) return sideLoses(run, ev, id);
-  sideWins(run, ev, id, RR.SIDES[id].rows[row][0], rate, stake * (rate + 1));
+  if (row < 0) return sideLoses(run, ev, id);
+  const rate = G.sideOdds(run)[id][row];
+  sideWins(run, ev, id, name || RR.SIDES[id].rows[row][0], rate, stake + Math.ceil(stake * rate - 1e-9));
 }
 function payPockets(run, ev) { const c = cards(run, run.fight.h.hole); sidePays(run, ev, 'pockets', G.pocketsRow(c[0], c[1])); }
 function payFlop(run, ev) { const c = cards(run, run.fight.h.board); sidePays(run, ev, 'flop', G.flopRow(c[0], c[1], c[2])); }
 function payRiverSides(run, ev, me) {
-  const f = run.fight, h = f.h;
-  if (h.side.trips && me.cat === H.TWOP && G.mods(run).tripsTwo) { const v = h.side.trips; h.side.trips = h.paid.trips = 0; f.stack += v; ev.push({ t: 'sideback', id: 'trips', v, now: f.stack }); }
-  sidePays(run, ev, 'trips', tripsRow(me.cat));
-  if (h.side.jackpot) {
+  const h = run.fight.h;
+  if (h.side.trips && me.cat === H.TWOP && G.mods(run).tripsTwo) sideReturns(run, ev, 'trips', h.side.trips);
+  sidePays(run, ev, 'trips', tripsRow(me.cat), me.cat > H.ROYAL ? RR.HANDS[me.cat] : '');
+  const stake = h.side.jackpot;
+  if (stake) {
     const part = me.cat >= H.SF ? 1 : me.cat === H.QUADS ? 0.6 : me.cat === H.FULL ? 0.2 : 0;
-    if (part) {
-      const take = Math.max(1, Math.floor(run.jackpot * part)); run.jackpot = part === 1 ? T.jackpot : run.jackpot - take;
-      sideWins(run, ev, 'jackpot', 'JACKPOT', Math.round(part * 100) + '%', take);
+    if (part) { /* your own chips come out of the pot first */
+      const rest = run.jackpot - stake, take = Math.max(1, Math.floor(rest * part)); run.jackpot = part === 1 ? T.jackpot : Math.max(0, rest - take);
+      sideWins(run, ev, 'jackpot', 'JACKPOT', Math.round(part * 100) + '%', stake + take);
     } else sideLoses(run, ev, 'jackpot');
   }
 }
-const payBadBeat = (run, ev, loser) => sidePays(run, ev, 'bad', loser ? badRow(loser.cat) : -1);
+/* Bad Beat looks at the hand that is behind, also when you threw yours away. A tie has no loser. */
+const payBadBeat = (run, ev, j) => sidePays(run, ev, 'bad', j.cmp ? badRow((j.cmp > 0 ? j.him : j.me).cat) : -1);
+/* Side bets are bets on the cards, so a hand that ends early still owes them their cards: the rest of the board comes out.
+   Says whether there is a whole board to settle on. */
+function runOut(run, ev) {
+  const h = run.fight.h;
+  if (h.board.length === 5) return true;
+  if (!RR.SIDE_IDS.some(k => h.side[k])) return false;
+  ev.push({ t: 'runout' });
+  if (!h.board.length) dealFlop(run, ev);
+  dealRiver(run, ev);
+  return true;
+}
 
 /* Growth hooks: fold, lose, win, burn, check, side. A returned string is shown over the charm. */
 function hook(run, ev, name) {
@@ -492,7 +513,7 @@ G.check = function (run) {
   if (!G.canCheck(run)) return done(run, ev);
   h.checks++;
   const r = G.rule(run);
-  if (r.squeeze && f.stack - r.squeeze >= h.ante) { f.stack -= r.squeeze; ev.push({ t: 'chips', v: -r.squeeze, now: f.stack, why: 'Squeezed' }); } /* never the chips for your last raise */
+  if (r.squeeze && f.stack - r.squeeze >= h.ante) { f.stack -= r.squeeze; h.squeezed = (h.squeezed || 0) + r.squeeze; ev.push({ t: 'chips', v: -r.squeeze, now: f.stack, why: 'Squeezed' }); } /* never the chips for your last raise */
   ev.push({ t: 'check' });
   if (h.stage === 'pre') { dealFlop(run, ev); h.stage = 'flop'; }
   else { dealRiver(run, ev); h.stage = 'river'; }
@@ -525,10 +546,11 @@ G.fold = function (run) {
   if (!G.canFold(run)) return done(run, ev);
   const m = G.mods(run);
   h.result = 'fold'; run.stats.folds++; f.losses++;
-  if (h.stage === 'river') payRiverSides(run, ev, evaluate(cards(run, h.hole.concat(h.board)), G.handMods(m), h.hole.length));
-  else for (const id of ['trips', 'jackpot']) if (h.side[id]) { const v = h.side[id]; h.side[id] = h.paid[id] = 0; f.stack += v; if (id === 'jackpot') run.jackpot -= v; ev.push({ t: 'sideback', id, v, now: f.stack }); } /* never saw their cards */
-  payBadBeat(run, ev, null);
-  ev.push({ t: 'fold' });
+  /* folding gives up the Ante and the Blind. Side bets are settled on the cards, the same as in a hand you play out */
+  const early = h.board.length < 5, j = runOut(run, ev) ? judge(run, m) : null;
+  if (j) payRiverSides(run, ev, j.me);
+  ev.push(j ? { t: 'fold', me: j.me.key, him: j.him.key, suit: j.him.suit, early } : { t: 'fold' });
+  if (j) payBadBeat(run, ev, j);
   hook(run, ev, 'fold');
   settle(run, ev, 'fold', m);
   healDealer(run, ev);
@@ -568,13 +590,14 @@ function dealerHand(run) {
   e.ids = e.best.map(i => all[i].id); e.suit = suit;
   return e;
 }
+/* Both hands, and who is ahead: 1 you, -1 the dealer, 0 nobody. */
+function judge(run, m) {
+  const h = run.fight.h, me = evaluate(cards(run, h.hole.concat(h.board)), G.handMods(m), h.hole.length), him = dealerHand(run);
+  return { me, him, cmp: me.key > him.key || (me.key === him.key && m.tie) ? 1 : me.key < him.key ? -1 : 0 };
+}
 function showdown(run, ev) {
   const f = run.fight, h = f.h, m = G.mods(run), hm = G.handMods(m);
-  const judge = () => {
-    const me = evaluate(cards(run, h.hole.concat(h.board)), hm, h.hole.length), him = dealerHand(run);
-    return { me, him, cmp: me.key > him.key || (me.key === him.key && m.tie) ? 1 : me.key < him.key ? -1 : 0 };
-  };
-  let j = judge();
+  let j = judge(run, m);
   const ids = h.hole.concat(h.board);
   const reveal = first => ev.push({ t: 'show', dealer: h.dealer.slice(), extra: h.extra.slice(), mine: j.me.cat, his: j.him.cat, mineBest: j.me.best.map(i => h.hole.concat(h.board)[i]), hisBest: j.him.ids, qualifies: j.him.cat >= H.PAIR + m.qual, cmp: j.cmp, suit: j.him.suit, spike: h.spike, again: !first });
   reveal(true);
@@ -585,13 +608,13 @@ function showdown(run, ev) {
     const two = [draw(run), draw(run)];
     h.board = h.board.concat(two);
     ev.push({ t: 'twice', old, ids: two });
-    j = judge(); reveal(false);
+    j = judge(run, m); reveal(false);
   }
   const { me, him, cmp } = j, qualifies = him.cat >= H.PAIR + m.qual;
   h.mineCat = me.cat; h.hisCat = him.cat; h.qualifies = qualifies;
   run.played[me.cat] = (run.played[me.cat] || 0) + 1;
   payRiverSides(run, ev, me);
-  payBadBeat(run, ev, cmp > 0 ? him : cmp < 0 ? me : null);
+  payBadBeat(run, ev, j);
   if (cmp > 0) win(run, ev, me, him, qualifies, m, hm);
   else if (cmp < 0) lose(run, ev, me, qualifies, m);
   else { h.result = 'push'; ev.push({ t: 'push' }); settle(run, ev, 'push', m); }
@@ -852,8 +875,11 @@ G.trick = function (run, i, sel) {
       h.choose = { i: one.i, options: opts }; ev.push({ t: 'choose', options: opts.slice(), i: one.i }); break;
     }
     case 'misdeal': {
-      /* every chip still on the table comes back */
-      for (const k in h.side) if (h.side[k]) { f.stack += h.side[k]; ev.push({ t: 'sideback', id: k, v: h.side[k], now: f.stack }); if (k === 'jackpot') run.jackpot -= h.side[k]; h.side[k] = h.paid[k] = 0; }
+      /* As if it was never dealt. Every chip the hand took comes back: the bets still lying there, the side bets the dealer already has,
+         and any fee. What a side bet has paid stays yours. */
+      for (const k of RR.SIDE_IDS) { const lost = (h.gone || {})[k] || 0, v = (h.side[k] || 0) + lost; if (!v) continue; if (k === 'jackpot') run.jackpot -= v; sideReturns(run, ev, k, v, lost); }
+      f.comped -= h.comped || 0; h.gone = {}; h.comped = 0;
+      const fees = (h.fee || 0) + (h.squeezed || 0); if (fees) { f.stack += fees; ev.push({ t: 'chips', v: fees, now: f.stack, why: 'Fee back' }); }
       h.result = 'misdeal'; f.hand--; run.stats.hands--; ev.push({ t: 'misdeal' }); settle(run, ev, 'misdeal', m); endHand(run, ev); break;
     }
     case 'wetfloor': {
@@ -883,7 +909,11 @@ G.trick = function (run, i, sel) {
       const v = Math.min(f.bank, Math.round(f.bankMax * 0.2)); f.bank -= v; ev.push({ t: 'skim', v, bank: f.bank });
       if (f.bank <= 0) {
         const D = RR.DEALERS[f.d], ends = !(D.lives && f.life < D.lives - 1) && h && h.stage !== 'end';
-        if (ends) { h.result = 'push'; settle(run, ev, 'push', m); }
+        if (ends) {
+          h.result = 'push';
+          if (RR.SIDE_IDS.some(k => h.side[k]) && runOut(run, ev)) { ev.push({ t: 'seen', ids: h.dealer.slice() }); const j = judge(run, m); payRiverSides(run, ev, j.me); payBadBeat(run, ev, j); }
+          settle(run, ev, 'push', m);
+        }
         dealerDown(run, ev); if (ends) endHand(run, ev);
       }
       break;
@@ -1117,7 +1147,7 @@ RR.PACKS = {
   cards2: { name: 'Big card pack', cost: 8, w: 4, show: 5, text: 'Pick 1 of 5 better buffs for your deck', brief: '1 of 5, better' },
   charms: { name: 'Charm box', cost: 7, w: 5, show: 3, text: 'Pick 1 of 3 charms', brief: '1 of 3 charms' },
   tricks: { name: 'Trick bag', cost: 4, w: 6, show: 3, text: 'Pick 1 of 3 tricks', brief: '1 of 3 tricks' },
-  sheets: { name: 'Promo flyers', cost: 5, w: 7, show: 4, text: 'Pick 1 of 4 pay table levels', brief: '1 of 4 levels' }
+  sheets: { name: 'Level-up pack', cost: 5, w: 7, show: 4, text: 'Pick 1 of 4 level-ups for your hands', brief: '1 of 4 level-ups' }
 };
 G.openShop = function (run) {
   run.phase = 'shop';

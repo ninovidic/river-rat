@@ -1,6 +1,8 @@
-/* The game under a real mouse. node test/mouse.js [hover|click|popups|text|rows|steady|offers|all] [WxH ... frame]
+/* The game under a real mouse. node test/mouse.js [hover|click|talk|bar|popups|text|rows|steady|offers|all] [WxH ... frame]
    hover  rests the pointer in the middle and on both sides of every edge of everything on every screen: nothing may open and close by itself. SCREENS=bets,shop limits it
    click  puts chips on the circles from all over them, in every state of the table, and checks what the limits are
+   talk   a click on the dealer or on the speech bubble closes it at once, and does nothing else
+   bar    the top bar fits, with any purse on any floor, and all four buttons can be hit
    popups opens the info box of every charm, trick, buffed card and shop item on every screen, by mouse and by click: all of it must be on the screen
    text   every dealer's rule is readable without hovering, and the Rules button works on every screen
    rows   charms and tricks fit their line, however many there are
@@ -75,6 +77,41 @@ async function click(b) {
       for (let i = 0; i < 6; i++) await p.touchscreen.tap(x, y); ok('six taps with a finger are six chips', await bet(p, 'pockets') === 6, await bet(p, 'pockets')); await touch('touchStart', 1); await p.waitForTimeout(560); await touch('touchEnd'); await p.waitForTimeout(80); ok('press and hold takes one back', await bet(p, 'pockets') === 5, await bet(p, 'pockets')); await touch('touchStart', 1); await p.waitForTimeout(1500); await touch('touchEnd'); await p.waitForTimeout(80); ok('and more the longer you hold', await bet(p, 'pockets') === 0, await bet(p, 'pockets')); await p.touchscreen.tap(x, y); ok('the next tap adds again', await bet(p, 'pockets') === 1, await bet(p, 'pockets')); await p.context().close(); },
   ];
   await share(4, jobs, f => f());
+}
+
+/* ---------- a click on the dealer or on the bubble, and the dealer is quiet ---------- */
+async function talk(b) {
+  await share(4, sizes(['1280x720', '1600x900', '1024x768', '720x800', '844x390', '667x375', '390x700', '360x640']), async ([W, H]) => {
+    const finger = W < 500 || H < 400, p = await page(b, W, H, finger ? { hasTouch: true, isMobile: true } : {}), at = `${W}x${H}`, press = (x, y) => finger ? p.touchscreen.tap(x, y) : p.mouse.click(x, y), shown = () => p.evaluate(`(b=>!!b.getClientRects().length&&getComputedStyle(b).visibility==='visible')(document.querySelector('.bubble'))`);
+    const wrong = [], must = (what, v, extra) => { if (!v) wrong.push(what + (extra === undefined ? '' : ' ' + JSON.stringify(extra))); };
+    await p.evaluate(`UI.table.open(sit(rich(),'elephant'))`); await p.waitForFunction(`!document.querySelector('.bubble').hidden`, null, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(350); must('the dealer says hello', await shown());
+    const r = await p.evaluate(`(()=>{const q=s=>document.querySelector(s).getBoundingClientRect(),b=q('.bubble'),t=q('.top'),w=q('.where');return [b.top>=t.bottom-3,!(b.top<w.bottom-3&&b.left<w.right&&b.right>w.left),b.left>=0&&b.right<=innerWidth]})()`); must('the bubble covers neither the buttons nor the floor', r.every(Boolean), r);
+    await press(...await mid(p, '.bubble')); must('a click on the bubble closes it', !await shown()); await p.waitForTimeout(1600); must('and it stays closed', !await shown());
+    /* the dealer: anywhere on the picture */
+    for (const fy of [.3, .6, .8]) { await p.evaluate(`UI.table.say('I never forget a tell. Or a face. Or what you did to my cousin.',true);1`); await p.waitForTimeout(260); must('a new line opens it again', await shown()); const [x, y] = await mid(p, '.scene .face', fy); await press(x, y); must(`a click on the dealer closes it (${fy})`, !await shown()); }
+    const before = await p.evaluate('JSON.stringify(UI.run)'); await press(...await mid(p, '.scene .face', .6)); await p.waitForTimeout(120); must('a silent dealer is no button', !await shown() && await p.evaluate(`getComputedStyle(document.querySelector('.scene .face')).pointerEvents`) === 'none' && !await tips(p)); must('none of it touches the game', await p.evaluate('JSON.stringify(UI.run)') === before);
+    /* mid-hand: only the bubble goes, the hand keeps its pace. A click on the felt still hurries it */
+    await p.evaluate(`UI.table.do.deal();UI.table.say('Trunk full of aces.',true);1`); await p.waitForTimeout(150); await press(...await mid(p, '.bubble')); const pace = await p.evaluate('[UI.table.state().busy,UI.rush]'); must('closing it does not hurry the hand', !await shown() && pace[0] && pace[1] === 1, pace); await press(...await mid(p, '.board', .1)); must('a click on the felt still does', await p.evaluate('UI.rush') > 1);
+    /* the shop */
+    await p.evaluate(`(()=>{const R=rich();RR.G.openShop(R);S.shop(R)})()`); await p.waitForTimeout(900); await still(p); const places = () => p.evaluate(`JSON.stringify([...document.querySelectorAll('.ware,.keeper h1,.rack,.foot')].map(e=>{const q=e.getBoundingClientRect();return [q.left,q.top].map(Math.round)}))`);
+    for (const s of ['.keeper .bubble', '.keeper .face']) { await p.waitForTimeout(500); must('Patch talks', await shown(), s); const was = await places(); await press(...await mid(p, s)); must('a click on ' + s + ' closes it', !await shown()); must('and nothing moves', await places() === was); await p.waitForTimeout(700); must('Patch stays quiet', !await shown()); if (s.includes('bubble')) await p.evaluate(`(()=>{const w=[...document.querySelectorAll('.ware:not(.pack) .price')][1];w.click()})()`); }
+    ok(`${at}: ${finger ? 'a tap' : 'a click'} on the dealer or the bubble closes it, at the table and in the shop`, !wrong.length, wrong); await p.context().close(); });
+}
+
+/* ---------- the top bar ---------- */
+async function bar(b) {
+  await share(4, sizes(['320x568', '360x640', '390x700', '430x932', '720x800', '820x1180', '667x375', '844x390', '1000x640', '1024x768', '1280x720', '1366x620', '1920x1080']), async ([W, H]) => {
+    const p = await page(b, W, H), bad = new Set(); let n = 0;
+    for (const [floor, seat, money] of [[0, 0, 0], [1, 1, 34], [4, 2, 134], [11, 1, 1250], [30, 2, 9999]]) for (const s of ['table', 'shop', 'tables', 'draft']) { n++;
+      await p.evaluate(js => (0, eval)(js), `(()=>{UI.closeAll();const R=boot({},R=>{R.floor=${floor};R.table=${seat};R.tables=${floor * 3 + seat};});R.cheddar=${money};` + { table: `UI.table.open(sit(R,'octopus'),{quick:true})`, shop: 'RR.G.openShop(R);S.shop(R)', tables: 'RR.G.rollTables(R);S.tables(R)', draft: `RR.G.rollDraft(R,'fancy');S.pick(R)` }[s] + '})()'); await p.waitForTimeout(60); await still(p);
+      for (const m of await p.evaluate(() => { const q = e => e.getBoundingClientRect(), out = [], bar = document.querySelector('.top'), kids = [...bar.children].filter(e => getComputedStyle(e).position !== 'absolute'), home = q(document.body.dataset.mode === 'wide' && bar.closest('.sidebar') || document.querySelector('#app'));
+        const words = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+        for (let i = 1; i < kids.length; i++) if (q(kids[i]).left < q(kids[i - 1]).right - 1) out.push(`${kids[i - 1].textContent} runs into ${kids[i].textContent || 'the menu'}`);
+        for (const e of bar.querySelectorAll('.tool,.purse')) { const w = words(e), o = q(e); if (w.left < o.left + 2 || w.right > o.right - 2) out.push('words touch the frame of ' + e.textContent); }
+        const f = bar.querySelector('.where'), w = words(f); if (w.width > q(f).width + 1 || w.left < 0 || w.right > innerWidth) out.push('the floor does not fit'); for (const e of kids) if (e !== f && w.left < q(e).right - 1 && w.right > q(e).left + 1 && w.top < q(e).bottom - 1 && w.bottom > q(e).top + 1) out.push('the floor runs into ' + e.textContent);
+        if (q(kids[kids.length - 1]).right > Math.min(innerWidth, home.right) + 1) out.push('the bar sticks out');
+        const tools = [...bar.querySelectorAll('.tool')]; if (tools.map(t => t.textContent.trim()).join() !== 'Rules,Hands,Perks,Menu') out.push('buttons: ' + tools.map(t => t.textContent)); for (const t of tools) { const o = q(t), h = document.elementFromPoint(o.left + o.width / 2, o.top + o.height / 2); if (!t.contains(h)) out.push(t.textContent + ' can not be hit'); } return out; })) bad.add(`${s}, floor ${floor + 1}, ${money} cheddar: ${m}`); }
+    ok(`${W}x${H}: the top bar fits (${n} screens)`, !bad.size, [...bad]); await p.context().close(); });
 }
 
 /* ---------- every info box stays on the screen ---------- */
@@ -162,4 +199,4 @@ async function offers(b) {
     ok(`${W}x${H}: ${r.n} real choices fit the screen`, !r.bad.length, r.bad); await p.context().close(); });
 }
 
-(async () => { const b = await chromium.launch(), t0 = Date.now(), parts = { hover, click, popups, text, rows, steady, offers }; if (part !== 'all' && !parts[part]) { console.log('hover, click, popups, text, rows, steady, offers or all'); process.exit(1); } for (const k of Object.keys(parts)) if (part === 'all' || part === k) await parts[k](b); await b.close(); console.log(`${fails ? fails + ' FAILED' : 'all good'}, ${Math.round((Date.now() - t0) / 1000)} s`); process.exit(fails ? 1 : 0); })();
+(async () => { const b = await chromium.launch(), t0 = Date.now(), parts = { hover, click, talk, bar, popups, text, rows, steady, offers }; if (part !== 'all' && !parts[part]) { console.log('hover, click, talk, bar, popups, text, rows, steady, offers or all'); process.exit(1); } for (const k of Object.keys(parts)) if (part === 'all' || part === k) await parts[k](b); await b.close(); console.log(`${fails ? fails + ' FAILED' : 'all good'}, ${Math.round((Date.now() - t0) / 1000)} s`); process.exit(fails ? 1 : 0); })();

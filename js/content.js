@@ -50,20 +50,22 @@ RR.buffsOn = c => c.b ? RR.BUFF_IDS.filter(id => c.b[id]) : [];
 
 /* ---------- side bets ---------- */
 /* Each line: the hand, and what it pays per chip on a clean deck (the chip comes back too). Trips, Pockets and Bad Beat follow
-   the published casino tables. G.sideOdds shortens the odds for a doctored deck. pot = pays from a pot that keeps growing. */
+   the published casino tables. G.sideOdds shortens the odds for a doctored deck. pot = pays from a pot that keeps growing.
+   A side bet that hits is always paid: win, lose or fold. */
 RR.SIDES = {
-  trips:   { name: 'Trips',    when: 'river', blurb: 'Three of a Kind or better, win or lose.',
-             rows: [['Three of a Kind', 3], ['Straight', 4], ['Flush', 7], ['Full House', 8], ['Four of a Kind', 30], ['Straight Flush', 40], ['Royal Flush or better', 50]] },
+  trips:   { name: 'Trips',    when: 'river', blurb: 'Three of a Kind or better. Win, lose or fold.',
+             rows: [['Three of a Kind', 3], ['Straight', 4], ['Flush', 7], ['Full House', 8], ['Four of a Kind', 30], ['Straight Flush', 40], ['Royal Flush', 50]] },
   pockets: { name: 'Pockets',  when: 'deal',  blurb: 'Pays on the two cards you are dealt, before any burn.',
              rows: [['Pair of 2s to 10s', 3], ['A-Q or A-J', 5], ['Pair of J, Q or K', 10], ['A-K', 15], ['A-Q or A-J suited', 20], ['A-K suited', 25], ['Pair of Aces', 30]] },
   flop:    { name: 'Flop',     when: 'flop',  blurb: 'Pays on the three flop cards alone.',
              rows: [['Pair', 1], ['Flush', 4], ['Straight', 5], ['Three of a Kind', 30], ['Straight Flush', 40]] },
-  bad:     { name: 'Bad beat', when: 'show',  blurb: 'Three of a Kind or better loses, yours or the dealer\'s.',
+  bad:     { name: 'Bad beat', when: 'show',  blurb: 'Three of a Kind or better loses, yours or the dealer\'s, even if you fold.',
              rows: [['Three of a Kind', 9], ['Straight', 20], ['Flush', 30], ['Full House', 50], ['Four of a Kind', 200], ['Straight Flush', 500]] },
   jackpot: { name: 'Jackpot',  when: 'river', pot: 1, blurb: 'Every hand adds a chip to the pot under this circle, and so does every chip you bet here.',
              rows: [['Full House', '20%'], ['Four of a Kind', '60%'], ['Straight Flush or better', '100%']] }
 };
 RR.SIDE_IDS = Object.keys(RR.SIDES);
+RR.oddsText = v => v >= 1 ? v + ' to 1' : '1 to ' + Math.round(1 / v);
 
 /* ---------- charms ---------- */
 /* Hooks: card(S,c,v) for each scoring card, score(S,v) once per winning hand left to right, and
@@ -194,7 +196,7 @@ RR.TRICKS = {
   switch:   { name: 'Switcheroo', cost: 4, w: 7, need: 'one', text: 'Trade a hole card for one of the dealer\'s' },
   copy:     { name: 'Carbon Copy', cost: 4, w: 8, need: 'one', text: 'Your other hole card becomes a copy of the one you pick, for good' },
   stacked:  { name: 'Stacked Deck', cost: 4, w: 8, need: 'one', text: 'Swap a hole card for your pick of 3' },
-  misdeal:  { name: 'Misdeal', cost: 3, w: 8, text: 'Throw this hand in. Every bet on the table comes back' },
+  misdeal:  { name: 'Misdeal', cost: 3, w: 8, text: 'Throw this hand in and take back every chip you bet on it, lost side bets too' },
   wetfloor: { name: 'Wet Floor', cost: 3, w: 7, board: 1, text: 'Deal the face-up board cards again' },
   crystal:  { name: 'Crystal Ball', cost: 4, w: 8, text: 'See the next board cards before you decide' },
   bump:     { name: 'Bump Up', cost: 3, w: 7, text: 'Both hole cards go up a rank for good' },

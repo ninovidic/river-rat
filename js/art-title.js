@@ -49,7 +49,7 @@ const F = {
   panel: ['#38244e', '#543a70', '#2b1a3e', '#1f122e'], dark: ['#251634', '#38244e', '#1d1029', '#170c21'], tile: ['#46305f', '#6b4d88', '#38244e', '#27183a'], tip: ['#2a1a3c', '#e9d7b8', '#2a1a3c', '#b99a6b'],
   red: ['#dd3a50', '#ff7a80', '#b82742', '#7d1534'], blue: ['#2f7fc4', '#6fb9ef', '#2465a5', '#163f73'], green: ['#36a35f', '#7bdc90', '#278049', '#165434'], gold: ['#f5ae2e', '#ffe58a', '#d98a1f', '#8f4f14'], grey: ['#5c4a78', '#8570a6', '#483861', '#2c2041'], cream: ['#f6e7cf', '#ffffff', '#dcc4a3', '#a98560'],
   common: ['#46305f', '#8fa3c0', '#38244e', '#5d6f8c'], uncommon: ['#46305f', '#6fdc8c', '#38244e', '#2f8a52'], rare: ['#46305f', '#e48bff', '#38244e', '#9240b8'], legendary: ['#4e3357', '#fff0a8', '#3d2748', '#d99a1f'], wood: ['#8a4f2c', '#c98549', '#6d3b22', '#4a2417'], glass: ['#1b102799', '#ffffff22', '#1b102799', '#120a1cbb'],
-  charm: ['#9a5c16', '#ffc04d', '#ffc04d', '#e0891a'], trick: ['#1c5c9c', '#63c0ff', '#63c0ff', '#2f8fdc']
+  charm: ['#9a5c16', '#ffc04d', '#ffc04d', '#e0891a'], trick: ['#1c5c9c', '#63c0ff', '#63c0ff', '#2f8fdc'], perk: ['#8a2a6e', '#ff8ad8', '#ff8ad8', '#cf4aa4'], level: ['#1d6f43', '#6fe39a', '#6fe39a', '#33a562']
 };
 RR.FRAMES = Object.keys(F);
 RR.frame = function (name) {

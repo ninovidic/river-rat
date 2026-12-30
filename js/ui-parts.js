@@ -1,5 +1,5 @@
 /* River Rat - pieces shared by several screens: the top bar, charm and trick racks, offers,
-   and the dialogs for hands, deck, side bets, settings and rules. */
+   and the dialogs for hands, deck, perks, side bets, settings and rules. */
 (function (root) {
 'use strict';
 const RR = root.RR, { G, FX, Audio: A, UI, H } = RR, { el, g, rich, sound, at, esc, btn } = UI, doc = root.document;
@@ -20,16 +20,17 @@ UI.where = run => {
 UI.topbar = run => {
   const num = el('b', String(run.cheddar)), purse = el('div.purse', [el('i.g.g-cheddar'), num], { role: 'img', 'aria-label': run.cheddar + ' cheddar' });
   const [floor, seat] = UI.where(run).split(' · '), tool = (id, name, aria, fn) => el('button.tool', g(id) + `<span>${name}</span>`, { 'aria-label': aria, onclick: () => { sound('press'); fn(run); } });
-  const t = el('header.top', [purse, el('div.where', `<span>${floor}</span>` + (seat ? `<i> · </i><span>${seat}</span>` : '')),
-    tool('rules', 'Rules', 'Payouts and rules', UI.rules), tool('sheet', 'Hands', 'Hands and deck', UI.runInfo), tool('menu', 'Menu', 'Menu', UI.gameMenu)]);
-  let shown = run.cheddar; t.purse = purse;
+  const perks = tool('star', 'Perks', 'Your perks', UI.perks), t = el('header.top', [purse, el('div.where', `<span>${floor}</span>` + (seat ? `<i> · </i><span>${seat}</span>` : ''), { 'data-long': floor.length > 8 ? 1 : null }),
+    tool('rules', 'Rules', 'Payouts and rules', UI.rules), tool('sheet', 'Hands', 'Hands and deck', UI.runInfo), perks, tool('menu', 'Menu', 'Menu', UI.gameMenu)]);
+  let shown = run.cheddar; t.purse = purse; t.perks = perks;
   purse.dataset.n = String(shown).length; t.set = (v, anim) => { if (v === shown) return; if (anim) UI.kick(purse, v > shown ? 'gain' : 'drain'); shown = v; num.textContent = v; purse.dataset.n = String(v).length; purse.setAttribute('aria-label', v + ' cheddar'); };
   return t;
 };
 
 /* ---------- charms and tricks ---------- */
-/* the square an icon sits on tells the two apart everywhere: amber for charms, blue for tricks (colours in the stylesheet) */
-UI.tile = (id, kind, rems) => { const e = el('span.sq' + (kind === 't' ? '.sqt' : '.sqc'), UI.icon(id, kind, rems * 0.86)); e.style.width = e.style.height = rems + 'rem'; return e; };
+/* the square an icon sits on tells what it is, everywhere: amber for charms, blue for tricks ('t'), pink for perks ('p'), green for level-ups ('s').
+   The colours are in the stylesheet */
+UI.tile = (id, kind, rems) => { const e = el('span.sq.' + ({ t: 'sqt', p: 'sqp', s: 'sqs' }[kind] || 'sqc'), UI.icon(id, kind, rems * 0.86)); e.style.width = e.style.height = rems + 'rem'; return e; };
 const charmN = (run, c) => { const d = RR.CHARMS[c.id]; return d.calc ? d.calc(run) : c.n; };
 UI.charmValue = (run, c) => { const v = charmN(run, c); return v == null ? '' : (/\{x:×N/.test(RR.CHARMS[c.id].text) ? '×' : '+') + RR.fmt(v); };
 UI.charmRow = (box, run, o) => {
@@ -109,13 +110,13 @@ UI.offerInfo = (run, o) => {
     case 'charm': { const d = RR.CHARMS[o.id]; return { title: d.name, rar: d.rar, kind: 'Charm', text: d.text, n: d.calc ? d.calc(run) : d.n, pic: [o.id, ''] }; }
     case 'trick': { const d = RR.TRICKS[o.id]; return { title: d.name, kind: 'Trick', text: d.text, note: 'One use', pic: [o.id, 't'] }; }
     case 'perk': { const d = RR.PERKS[o.id]; return { title: d.name, kind: 'Perk', text: d.text, note: 'Lasts the whole run', pic: [o.id, 'p'] }; }
-    case 'sheet': { const P = RR.PAY[o.cat], n = o.n || 1, now = G.payFor(run, o.cat); return { title: P.sheet, kind: 'Flyer', text: `${RR.HANDS[o.cat]} goes up ${n > 1 ? n + ' levels' : 'a level'}: {p:+${P.step[0] * n} Pot}, {m:+${P.step[1] * n} Mult}`, note: `Now ${now[0]} × ${now[1]}, level ${G.level(run, o.cat)}`, pic: ['sheet', ''] }; }
+    case 'sheet': { const P = RR.PAY[o.cat], n = o.n || 1, now = G.payFor(run, o.cat); return { title: P.sheet, kind: 'Level up', text: `${RR.HANDS[o.cat]} goes up ${n > 1 ? n + ' levels' : 'a level'}: {p:+${P.step[0] * n} Pot}, {m:+${P.step[1] * n} Mult}`, note: `Now ${now[0]} × ${now[1]}, level ${G.level(run, o.cat)}`, pic: ['sheet', 's'] }; }
     default: { const t = G.offerText(run, o); return { title: t.title, rar: o.rar, kind: 'Deck', text: t.text, note: t.note, cards: G.offerCards(run, o), cut: o.type === 'cut' }; }
   }
 };
 UI.fan = (cards, rems, cls) => { const n = cards.length; return el('div.fan' + (cls ? '.' + cls : ''), cards.map((c, i) => { const e = UI.card(c, rems); e.style.setProperty('--r', (i - (n - 1) / 2) * (n > 3 ? 9 : 11) + 'deg'); e.style.setProperty('--y', Math.abs(i - (n - 1) / 2) * 0.5 + 'rem'); e.style.zIndex = i; return e; }), { 'data-n': n }); };
-UI.offerPic = (x, big, n) => x.cards ? UI.fan(x.cards, !big ? 5 : UI.side ? 5.2 : UI.wide ? 6.4 : x.cards.length > 3 || n > 3 ? 4.9 : 5.7, x.cut ? 'cut' : '') : (/Charm|Trick/.test(x.kind) ? UI.tile : UI.icon)(x.pic[0], x.pic[1], big ? n > 3 && !UI.wide ? 6.8 : 8.6 : 6.6);
-UI.offerBody = x => el('div.txt', `<h3>${rich(x.title)}</h3><div class="kind">${x.rar != null ? `<em class="rar r${x.rar}">${RR.RARITY[x.rar]}</em>` : ''}<em${{ Charm: ' class="kc"', Trick: ' class="kt"' }[x.kind] || ''}>${x.kind}</em></div><p>${rich(x.text, x.n)}</p>${x.note ? `<p class="note">${rich(x.note)}</p>` : ''}`);
+UI.offerPic = (x, big, n) => x.cards ? UI.fan(x.cards, !big ? 5 : UI.side ? 5.2 : UI.wide ? 6.4 : x.cards.length > 3 || n > 3 ? 4.9 : 5.7, x.cut ? 'cut' : '') : UI.tile(x.pic[0], x.pic[1], big ? n > 3 && !UI.wide ? 6.8 : 8.6 : 6.6);
+UI.offerBody = x => el('div.txt', `<h3>${rich(x.title)}</h3><div class="kind">${x.rar != null ? `<em class="rar r${x.rar}">${RR.RARITY[x.rar]}</em>` : ''}<em${{ Charm: ' class="kc"', Trick: ' class="kt"', Perk: ' class="kp"', 'Level up': ' class="ks"' }[x.kind] || ''}>${x.kind}</em></div><p>${rich(x.text, x.n)}</p>${x.note ? `<p class="note">${rich(x.note)}</p>` : ''}`);
 /* leans towards the pointer like a card on a string */
 UI.tilt = e => { e.addEventListener('pointermove', ev => { if (FX.calm || ev.pointerType !== 'mouse') return; const r = e.getBoundingClientRect(); e.style.setProperty('--ry', (0.5 - (ev.clientX - r.left) / r.width) * 14 + 'deg'); e.style.setProperty('--rx', ((ev.clientY - r.top) / r.height - 0.5) * 10 + 'deg'); }); e.addEventListener('pointerleave', () => { e.style.setProperty('--rx', '0deg'); e.style.setProperty('--ry', '0deg'); }); return e; };
 
@@ -185,8 +186,15 @@ const deckTab = run => {
   if (all.length) out.push(el('div.bufflist', all.map(x => `<div><b><i class="gem" style="--g:var(--gem-${x.b})"></i>${x.n} ${RR.BUFFS[x.b].name}${UI.pips(x.l)}</b><p>${rich(RR.BUFFS[x.b].text(x.l))}</p></div>`).join('')));
   return out;
 };
-UI.runInfo = (run, tab) => UI.modal('Your run', UI.tabs([['Hands', () => handsTab(run)], ['Deck', () => deckTab(run)]], tab || 0), { cls: 'tall' });
+/* every perk of this run */
+const perksTab = run => {
+  const have = RR.PERK_IDS.filter(id => run.perks[id]), n = have.reduce((a, id) => a + run.perks[id], 0);
+  if (!n) return [el('div.empty', [UI.tile('match', 'p', 8), el('div', [el('h3', 'No perks yet'), el('p', 'Patch has one on the shelf in every shop. A perk works by itself and lasts the whole run.')])])];
+  return [el('p.lead', `${n} perk${n > 1 ? 's' : ''}. They work by themselves and last the whole run.`), el('div.perks', have.map(id => { const P = RR.PERKS[id]; return el('div', [UI.tile(id, 'p', 6.4), el('div', `<h3>${P.name}${run.perks[id] > 1 ? `<em>×${run.perks[id]}</em>` : ''}</h3><p>${rich(P.text)}</p>`)]); }))];
+};
+UI.runInfo = (run, tab) => UI.modal('Your run', UI.tabs([['Hands', () => handsTab(run)], ['Deck', () => deckTab(run)], ['Perks', () => perksTab(run)]], tab || 0), { cls: 'tall' });
 UI.deckView = run => UI.runInfo(run, 1);
+UI.perks = run => UI.runInfo(run, 2);
 
 /* ---------- settings ---------- */
 UI.applySettings = () => {
@@ -203,15 +211,15 @@ UI.settings = () => {
 
 /* ---------- payouts and rules: one dialog, with this run's numbers when there is a run ---------- */
 const paysTab = run => {
-  const m = run ? G.mods(run) : {}, open = run ? run.open : { trips: 1, pockets: 1 }, odds = run ? G.sideOdds(run) : null; let cut = false;
-  const line = (id, r, i) => { if (typeof r[1] !== 'number') return [r[0], r[1] + ' of the pot']; const v = odds ? odds[id][i] : r[1]; if (v !== r[1] && open[id]) cut = true; return [r[0], v ? v + ' to 1' : '<i class="none">no bet</i>']; };
+  const m = run ? G.mods(run) : {}, open = run ? run.open : { trips: 1, pockets: 1 }, odds = run ? G.sideOdds(run) : null; let cut = false, low = false;
+  const line = (id, r, i) => { if (typeof r[1] !== 'number') return [r[0], r[1] + ' of the pot']; const v = odds ? odds[id][i] : r[1]; if (v !== r[1] && open[id]) { cut = true; if (v < 1) low = true; } return [r[0], RR.oddsText(v)]; };
   const box = (id, name, text, rows, off) => el('section' + (off ? '.off' : ''), [el('h3', `<i class="spot" data-id="${id}"></i>${name}${off ? '<em>Shop perk opens it</em>' : ''}`), el('p', rich(text)), UI.pays(rows)]);
   const grid = el('div.paygrid', [
     box('ante', 'Ante and Play', 'Win and both come back. The dealer also pays your Ante, if they have a pair or better.', [['Ante', `${1 + (m.anteUp || 0)} to 1`], ['Play', 'multiplies the hit']]),
     box('blind', 'Blind', `Always as big as the Ante. Win with one of these and it adds its chips to the hit.${m.guide ? ' Your Guide Dog brings it back when you lose.' : ''}`, UI.blindRows(run)),
     ...RR.SIDE_IDS.map(id => { const S = RR.SIDES[id]; return box(id, S.name, S.blurb + (id === 'jackpot' && run ? ` {h:${run.jackpot} chips} in it now.` : ''), S.rows.map((r, i) => line(id, r, i)), !open[id]); })
   ]);
-  return [el('p.lead', rich('Side bets are chips like any other bet, any amount you like. Hit one and you get the odds plus the chips you bet, even in a hand you lose.')), grid, cut ? el('p.note', 'Your deck hits some of these more often than a clean one, so the House pays a little less on them. The odds are set when you sit down.') : null].filter(Boolean);
+  return [el('p.lead', rich('Side bets are chips like any other bet, any amount you like. Hit one and it always pays, whether you win, lose or fold: the odds, plus the chips you bet.')), grid, cut ? el('p.note', `Your deck makes some of these hands more often than a clean one, so the House pays less on them. ${low ? '1 to 4 means 1 chip for every 4 you bet, and never less than 1. ' : ''}The odds are set when you sit down.`) : null].filter(Boolean);
 };
 const ranksTab = run => {
   const rows = []; for (let c = 12; c >= 0; c--) { if (rare(run, c)) continue; const [P, M] = run ? G.payFor(run, c) : RR.PAY[c].base, S = RR.PAY[c].step; rows.push(el('div.rank', [el('div.mini', EXAMPLE[c].map(([r, s]) => UI.card({ r, s, b: null }, UI.wide && !UI.side ? 4.8 : 3.7))), el('div', `<b>${RR.HANDS[c]}</b><span><i class="tp">${RR.fmt(P)}</i> × <i class="tm">${RR.fmt(M)}</i></span><small>+${S[0]} and +${S[1]} a level</small>`)])); }
@@ -220,7 +228,7 @@ const ranksTab = run => {
 const rulesTab = run => {
   const c = (r, s, b) => ({ r, s, b: b || null }), row = l => el('div.mini', l.map(x => UI.card(x, 5.4))), hot = l => el('div.mini.ablaze', l.map(x => UI.card(x, 5.4))), sec = (h, html, node) => el('section.how', [el('h3', h), el('p', rich(html)), node || null]), T = RR.TUNE;
   const m = run ? G.mods(run) : null, burns = T.burns + (m ? m.burns : 0), cap = 5 + (m ? m.interestCap : 0), time = T.time + (m ? m.time : 0), least = run && run.phase === 'table' ? G.perAnte(run) : 3, legend = (pic, name, cls, text) => el('div', [pic, el('p', `<b class="${cls}">${name}</b> ${rich(text)}`)]);
-  const keys = sec('Keys', ''); keys.lastChild.innerHTML = '<kbd>↑</kbd> <kbd>↓</kbd> change the Ante, <kbd>Space</kbd> deal or hurry, <kbd>1</kbd> <kbd>2</kbd> pick a card, <kbd>B</kbd> burn, <kbd>C</kbd> check or fold, <kbd>R</kbd> raise, <kbd>P</kbd> payouts and rules, <kbd>H</kbd> hands, <kbd>D</kbd> deck, <kbd>Esc</kbd> menu';
+  const keys = sec('Keys', ''); keys.lastChild.innerHTML = '<kbd>↑</kbd> <kbd>↓</kbd> change the Ante, <kbd>Space</kbd> deal or hurry, <kbd>1</kbd> <kbd>2</kbd> pick a card, <kbd>B</kbd> burn, <kbd>C</kbd> check or fold, <kbd>R</kbd> raise, <kbd>P</kbd> payouts and rules, <kbd>H</kbd> hands, <kbd>D</kbd> deck, <kbd>K</kbd> perks, <kbd>Esc</kbd> menu';
   return [el('div.rules', [
     sec('Empty the bankroll', `You sit down against one dealer at a time. Every hand you win takes a bite out of their bankroll. Empty it and you move up. If you can't pay for another hand, the run is over.`),
     sec('Place your bets', `Bet as many {h:chips} on the Ante as you like, and the {b:Blind} matches it by itself. The only limit: you always keep enough for a {r:1X} raise, so the smallest hand takes {h:${least} chips}. Click a circle to add chips, right click or press and hold to take them back. Your bets stay there for the next hand.`),
@@ -233,9 +241,9 @@ const rulesTab = run => {
     sec('Buffed cards', 'A card can carry any number of buffs, and a new one never replaces an old one. The same buff again takes it up a level, three at most. The gems on a card show what is on it, and they all go off, even outside your best five.', hot([c(9, 1, { hot: 1 }), c(9, 0, { hot: 1, loaded: 1 }), c(12, 2, { gilded: 1, lucky: 2, echo: 1 }), c(14, 1, { hot: 3, loaded: 2, gilded: 1, glass: 1, wild: 1 })])),
     sec('Burns', `${['', 'Once', 'Twice', 'Three times', 'Four times', 'Five times', 'Six times'][burns] || burns + ' times'} a table you can burn up to two of your cards and draw new ones, any time before you raise.`),
     sec('Win chance', 'Your chance against every hand the dealer could hold, counted from the cards you have seen. You can hide it in Settings.'),
-    sec('Side bets', 'Put chips on them before the deal, as many as you like. They pay on the cards alone, even in a hand you lose. Some charms feed on them.'),
+    sec('Side bets', 'Put chips on them before the deal, as many as you like. They pay on the cards alone: win, lose or fold, a side bet you hit is always paid. Some charms feed on them.'),
     sec('Cheddar', `Money for the shop. Beat a dealer and {h:${T.kept} chips} you kept are worth {c:1}, and so are {h:${T.won} chips} you won on top. Every {c:5} you hold after a table earns {c:1} interest, up to {c:${cap}}.`),
-    sec('Charms and tricks', 'The square under each one tells you which it is.', el('div.legend', [legend(UI.tile('thumb', '', 5), 'Charms', 'kc', 'work on every hand you win, from left to right. Drag them to change the order: {m:+Mult} first, then {x:×Mult}'), legend(UI.tile('peek', 't', 5), 'Tricks', 'kt', 'work once, when you use them. Click one to see what it does.')])),
+    sec('Charms, tricks, perks and level-ups', 'The square under each one tells you which it is.', el('div.legend', [legend(UI.tile('thumb', '', 5), 'Charms', 'kc', 'work on every hand you win, from left to right. Drag them to change the order: {m:+Mult} first, then {x:×Mult}'), legend(UI.tile('peek', 't', 5), 'Tricks', 'kt', 'work once, when you use them. Click one to see what it does.'), legend(UI.tile('match', 'p', 5), 'Perks', 'kp', 'work by themselves and last the whole run. The Perks button up top lists yours.'), legend(UI.tile('sheet', 's', 5), 'Level-ups', 'ks', 'make one kind of hand worth more, for the whole run. The Hands button shows every level.')])),
     sec('The climb', 'Every dealer you beat gives you a pick of three. Five floors, three tables each, and the third is always a boss with a nasty house rule. Toro the Bull and the top stake raise the lowest Ante as you play; nobody else does. The shop opens after the second table and after each boss. The House Cat waits in the penthouse.'),
     keys])];
 };
