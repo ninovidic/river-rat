@@ -124,9 +124,11 @@ UI.tip = (anchor, o, pin) => {
   if (o.note) t.append(el('p.note', UI.rich(o.note)));
   if (pin && o.acts && o.acts.length) t.append(el('div.tipacts', o.acts.map(a => UI.btn(a[0], () => { UI.untip(); a[1](); }, a[2] || 'small', a[3]))));
   doc.body.append(t);
-  /* the first side with room for all of it: above, below, right, left. With no such side, the one that hides the least. Never past the edge of the screen */
+  /* the first side with room for all of it: above, below, right, left. With no such side, the one that hides the least. Never past the edge of the screen,
+     and in an open pack not over the new ones either: you want to compare them */
+  const own = anchor.closest('.mine'); if (own && !UI.wide) t.classList.add('broad');
   const place = () => {
-    const r = anchor.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight, pad = 8, gap = 10, v = UI.view();
+    const r = anchor.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight, pad = 8, gap = 10, v = UI.view(); if (own) v.b = Math.max(v.t + h + pad * 2, own.getBoundingClientRect().bottom + pad);
     const inX = x => Math.max(v.l + pad, Math.min(v.r - w - pad, x)), inY = y => Math.max(v.t + pad, Math.min(v.b - h - pad, y)), mx = inX(r.left + r.width / 2 - w / 2), my = inY(r.top + r.height / 2 - h / 2);
     const over = ([x, y]) => Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left)) * Math.max(0, Math.min(y + h, r.bottom) - Math.max(y, r.top));
     const [x, y] = [[mx, r.top - h - gap], [mx, r.bottom + gap], [r.right + gap, my], [r.left - w - gap, my]].map(([a, b]) => [inX(a), inY(b)]).reduce((best, k) => over(k) < over(best) ? k : best);

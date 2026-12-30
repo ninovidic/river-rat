@@ -115,6 +115,10 @@ function shopping(run) {
         const top = list.reduce((b, o, i) => WORTH[o.id] > WORTH[list[b].id] ? i : b, 0), weak = run.charms.slice().sort((a, b) => WORTH[a.id] - WORTH[b.id])[0];
         if (weak && WORTH[list[top].id] > WORTH[weak.id] + 2) G.sellCharm(run, weak.uid);
         if (G.takePack(run, top)) G.sellPick(run, top);
+      } else if (run.offer.pack === 'tricks' && run.tricks.length >= G.trickSlots(run)) { /* the same with tricks: the dearer, the better */
+        const cost = id => RR.TRICKS[id].cost, top = list.reduce((b, o, i) => cost(o.id) > cost(list[b].id) ? i : b, 0), low = run.tricks.reduce((b, id, i) => cost(id) < cost(run.tricks[b]) ? i : b, 0);
+        if (cost(list[top].id) > cost(run.tricks[low])) G.sellTrick(run, low);
+        if (G.takePack(run, top)) G.sellPick(run, top);
       } else { const [i] = best(run, list, offerWorth); if (G.takePack(run, i)) G.takePack(run, -1); }
       if (run.offer) throw new Error('the pack is still open, seed ' + run.seed);
       invariants(run, 'pack'); continue;
@@ -125,7 +129,7 @@ function shopping(run) {
         const w = run.charms.slice().sort((a, b) => WORTH[a.id] - WORTH[b.id])[0];
         if (WORTH[it.id] > WORTH[w.id] + 2) wish.push(['swap', i, 15, w.uid]);
       } else wish.push(['items', i, offerWorth(run, it) - c * 0.6]); } });
-    s.packs.forEach((it, i) => { if (it && G.price(run, it.cost) <= run.cheddar) wish.push(['packs', i, it.id === 'tricks' && run.tricks.length >= G.trickSlots(run) ? 0 : it.id === 'charms' && run.charms.length >= G.slots(run) ? 6 : 8]); });
+    s.packs.forEach((it, i) => { if (it && G.price(run, it.cost) <= run.cheddar) wish.push(['packs', i, it.id === 'tricks' && run.tricks.length >= G.trickSlots(run) ? 5 : it.id === 'charms' && run.charms.length >= G.slots(run) ? 6 : 8]); });
     if (s.perk && G.price(run, s.perk.cost) <= run.cheddar) wish.push(['perk', 0, PERKW[s.perk.id]]);
     wish.sort((a, b) => b[2] - a[2]);
     if (!wish.length || wish[0][2] < 4) { if (run.cheddar >= 14 + G.rollCost(run) && s.rolls < 4) { G.reroll(run); continue; } break; }

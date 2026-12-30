@@ -144,21 +144,27 @@ for (let stack = 0; stack < 1e6; stack += stack < 140 ? 1 : stack) {
   ok(`${stack} chips: the ones you kept`, row(/^Chips left/)[1] === Math.floor(Math.min(stack, start) / 5), cash.rows); ok(`${stack} chips: the ones you won`, w[1] === Math.min(20, Math.floor(won / 2)), cash.rows); ok('it says when you hit the limit', /\(20 at most\)$/.test(w[0]) === (won >= 42), w); ok('and you get what it says', R.cheddar === had + cash.total && cash.total === cash.rows.reduce((a, r) => a + r[1], 0));
 }
 
-/* ---------- the charm box: it opens with full slots too, and what comes out can go in or be sold ---------- */
-let boxes = 0, swapped = 0, resold = 0;
-for (let t = 0; t < 2500; t++) {
-  let R = G.newRun({ seed: 'BOX' + t, rat: any(['river', 'pack', 'king']) }); R.offer = null; R.cheddar = 4 + int(40); R.charms = []; for (let k = int(9); k > 0 && R.charms.length < G.slots(R); k--) G.addCharm(R, any(RR.CHARM_IDS)); if (rand() < 0.3) R.perks.vip = 1;
-  G.openShop(R); R.shop.packs = [{ type: 'pack', id: 'charms', cost: RR.PACKS.charms.cost }]; const cost = G.price(R, RR.PACKS.charms.cost), had = R.cheddar, why = G.buy(R, 'packs', 0);
-  if (had < cost) { ok('no box without the cheddar', /cheddar/.test(why) && !R.offer && R.cheddar === had, why); continue; }
-  boxes++; ok('the box opens, full or not', why === '' && R.offer.options.length === 3 && R.cheddar === had - cost, why); if (rand() < 0.5) R = JSON.parse(JSON.stringify(R)); if (rand() < 0.1) delete R.offer.paid; /* opened in the version before */
-  const i = int(3), c = R.offer.options[i], full = R.charms.length >= G.slots(R), mine = JSON.stringify(R.charms), worth = id => Math.max(1, Math.floor(RR.CHARMS[id].cost / 2));
-  if (full) ok('full: it says what to do, and nothing is lost', /Sell one of yours/.test(G.takePack(R, i)) && JSON.stringify(R.charms) === mine && !!R.offer && R.cheddar === had - cost);
+/* ---------- the charm box and the trick bag: they open with full slots too, and what comes out can go in or be sold ---------- */
+const packs = { charms: { n: 0, swap: 0, sell: 0 }, tricks: { n: 0, swap: 0, sell: 0 } };
+for (let t = 0; t < 5000; t++) {
+  const bag = t % 2 > 0, id = bag ? 'tricks' : 'charms', word = bag ? 'trick' : 'charm', P = packs[id], worth = x => bag ? 1 : Math.max(1, Math.floor(RR.CHARMS[x].cost / 2)), pocket = int(3), room = R => bag ? 2 + pocket : G.slots(R), yours = R => bag ? R.tricks : R.charms, all = R => JSON.stringify([R.charms, R.tricks]);
+  let R = G.newRun({ seed: 'BOX' + t, rat: any(['river', 'pack', 'king']) }); R.offer = null; R.cheddar = 2 + int(40); R.charms = []; R.perks.pocket = pocket; for (let k = int(9); k > 0 && R.charms.length < G.slots(R); k--) G.addCharm(R, any(RR.CHARM_IDS)); if (rand() < 0.3) R.perks.vip = 1;
+  R.tricks = []; for (let k = int(6); k > 0 && R.tricks.length < 2 + pocket; k--) R.tricks.push(any(RR.TRICK_IDS));
+  G.openShop(R); R.shop.packs = [{ type: 'pack', id, cost: RR.PACKS[id].cost }]; const cost = G.price(R, RR.PACKS[id].cost), had = R.cheddar, before = all(R), why = G.buy(R, 'packs', 0);
+  if (had < cost) { ok('no pack without the cheddar', /cheddar/.test(why) && !R.offer && R.cheddar === had, why); continue; }
+  P.n++; ok(`the ${word} pack opens, full or not`, why === '' && R.offer.options.length === 3 && R.offer.options.every(o => o.type === word) && R.cheddar === had - cost && all(R) === before, why); if (rand() < 0.5) R = JSON.parse(JSON.stringify(R)); if (rand() < 0.1) delete R.offer.paid; /* opened in the version before */
+  const i = int(3), c = R.offer.options[i], full = yours(R).length >= room(R);
+  if (full) ok('full: it says what to do, and nothing is lost', G.takePack(R, i) === `No free ${word} slot. Sell one of yours first` && all(R) === before && !!R.offer && R.cheddar === had - cost);
   if (rand() < 0.5) { /* sell the new one */
-    const want = Math.max(cost - 1, worth(c.id)); resold++; ok('it sells for one less than the box cost, or for its own price', G.pickPrice(R, i) === want && G.sellPick(R, i) === want && R.cheddar === had - cost + want, [cost, c.id, want]); ok('and yours stay as they are', JSON.stringify(R.charms) === mine && !R.offer); ok('once', G.sellPick(R, i) === 0 && G.pickPrice(R, i) === 0 && R.cheddar === had - cost + want);
-  } else { let got = 0; while (R.charms.length >= G.slots(R)) { const o = any(R.charms); got += worth(o.id); G.sellCharm(R, o.uid); swapped++; } ok('sold one, took the other', G.takePack(R, i) === '' && !R.offer && R.charms[R.charms.length - 1].id === c.id && R.cheddar === had - cost + got && R.charms.length <= G.slots(R), [full, R.cheddar, got]); }
+    const want = Math.max(cost - 1, worth(c.id)); P.sell += full; ok('it sells for one less than the pack cost, or for its own price', G.pickPrice(R, i) === want && G.sellPick(R, i) === want && R.cheddar === had - cost + want, [cost, c.id, want]); ok('and yours stay as they are', all(R) === before && !R.offer); ok('once', G.sellPick(R, i) === 0 && G.pickPrice(R, i) === 0 && R.cheddar === had - cost + want); if (bag) ok('a trick bag never pays for itself', R.cheddar <= had, [had, cost, want]);
+  } else { let got = 0; while (yours(R).length >= room(R)) { P.swap++; if (bag) { const k = int(R.tricks.length), rest = R.tricks.filter((_, j) => j !== k); got++; ok('a trick of yours sells for 1, and only that one goes', G.sellTrick(R, k) === 1 && R.tricks.join() === rest.join()); } else { const o = any(R.charms); got += worth(o.id); G.sellCharm(R, o.uid); } }
+    ok('sold one, took the other', G.takePack(R, i) === '' && !R.offer && (bag ? R.tricks[R.tricks.length - 1] : R.charms[R.charms.length - 1].id) === c.id && R.cheddar === had - cost + got && yours(R).length <= room(R), [full, R.cheddar, got]); }
 }
-ok('enough boxes with full slots', swapped > 150 && resold > 500, [boxes, swapped, resold]);
-for (const id of ['cards', 'tricks', 'sheets']) { const R = G.newRun({ seed: 'PK' + id }); R.offer = null; R.cheddar = 50; G.openShop(R); R.shop.packs = [{ type: 'pack', id, cost: 5 }]; R.tricks = []; G.buy(R, 'packs', 0); ok(`nothing to sell in ${id}`, R.offer && G.pickPrice(R, 0) === 0 && G.sellPick(R, 0) === 0 && !!R.offer); }
+for (const id in packs) ok(`enough ${id} packs with full slots`, packs[id].n > 1500 && packs[id].swap > 150 && packs[id].sell > 150, packs[id]);
+{ const R = G.newRun({ seed: 'BC', rat: 'river' }); R.offer = null; R.cheddar = 11; R.tricks = ['peek', 'bigcheese']; G.openShop(R); R.shop.packs = [{ type: 'pack', id: 'tricks', cost: 4 }]; R.shop.items = [{ type: 'trick', id: 'ace', cost: 5 }, { type: 'charm', id: 'heart', cost: 5 }];
+  ok('a single trick still needs a free slot', G.buy(R, 'items', 0) === 'No free trick slot. Sell one first' && R.cheddar === 11 && R.shop.items[0].id === 'ace' && R.tricks.length === 2); G.buy(R, 'packs', 0); const list = JSON.stringify(R.offer), id = R.offer.options[2].id;
+  ok('Peek does nothing in the shop', G.trick(R, 0, [])[0].t === 'nope' && R.tricks.length === 2); ok('Big Cheese works while the bag is open, and makes room', G.trick(R, 1, []).some(e => e.t === 'money' && e.v === 7) && R.cheddar === 14 && JSON.stringify(R.offer) === list && G.takePack(R, 2) === '' && R.tricks.join() === 'peek,' + id, [R.cheddar, R.tricks]); ok('no trick there, nothing to sell', G.sellTrick(R, 7) === 0 && R.cheddar === 14); }
+for (const id of ['cards', 'cards2', 'sheets']) { const R = G.newRun({ seed: 'PK' + id }); R.offer = null; R.cheddar = 50; G.openShop(R); R.shop.packs = [{ type: 'pack', id, cost: 5 }]; G.buy(R, 'packs', 0); ok(`nothing to sell in ${id}`, R.offer && G.pickPrice(R, 0) === 0 && G.sellPick(R, 0) === 0 && !!R.offer); }
 
 /* ---------- buffs ---------- */
 /* what a card with these buffs must score, in the order the game plays them */
@@ -203,5 +209,5 @@ if (fs.existsSync(file)) for (const was of JSON.parse(fs.readFileSync(file, 'utf
   if (R.offer) for (const o of R.offer.options) if (['rank', 'add', 'some', 'cut', 'promote', 'suit', 'level'].includes(o.type)) { const x = G.offerText(R, o); ok(what + ' offer', x.title && !/undefined/.test(x.title + x.text)); G.offerCards(R, o); }
   if (f && R.phase === 'table') { ok(what + ' keeps the table', f.bank === was.fight.bank && f.d === was.fight.d); const { playHand, invariants } = require('./bot.js'); try { if (f.h && f.h.stage !== 'end') { ok(what + ' can finish the hand', f.stack >= 1); while (f.h.stage !== 'end') { if (f.h.choose) G.choose(R, 0); else if (G.canCheck(R)) G.check(R); else G.raise(R); } } invariants(R, what); for (let k = 0; k < 3 && !f.over; k++) playHand(R, { iters: 20 }); } catch (e) { ok(what, false, e.message); } }
 }
-console.log(`${n} checks, ${bad} wrong. ${hands} random hands, ${short} times a raise was out of reach, ${allin} all-in raises, ${folds} folds. Side bets that hit, all paid: ${JSON.stringify(hits)}. ${undone} misdeals. ${boxes} charm boxes. Most buffs on one card: ${most}. ${old} old saves.`);
+console.log(`${n} checks, ${bad} wrong. ${hands} random hands, ${short} times a raise was out of reach, ${allin} all-in raises, ${folds} folds. Side bets that hit, all paid: ${JSON.stringify(hits)}. ${undone} misdeals. ${packs.charms.n} charm boxes and ${packs.tricks.n} trick bags. Most buffs on one card: ${most}. ${old} old saves.`);
 console.log(`longest offer title: ${long[0]}\nlongest offer text: ${long[1]}`); process.exitCode = bad ? 1 : 0;

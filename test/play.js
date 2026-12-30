@@ -33,7 +33,7 @@ const BRAIN = require('./brain.js');
   }));
   await b.close(); let ok = true;
   for (const r of res) { const L = r.log, clean = !r.errs.length && !(L.bad || []).length && !r.stuck; ok = ok && clean;
-    console.log(`${r.sz}: ${clean ? 'clean' : 'PROBLEMS'}  hands ${L.hands} (won ${L.wins}, blind paid ${L.blind}) tables ${L.tables} runs ${L.runs} beaten ${L.won} deepest ${L.deepest}  bets ${L.bets} (sides ${L.sides}, cleared ${L.clears}) raise shut ${L.shut} all in ${L.allin} overtime ${L.overtime} cards with several buffs ${L.stacked}  tricks ${L.tricks} burns ${L.burns} packs ${L.packs} (full slots ${L.boxfull}, sold out of the box ${L.boxsold}, own charm sold in it ${L.boxswap}) bought ${L.bought} rerolls ${L.rerolls} sold ${L.sold} reloads ${r.reloads}`);
+    console.log(`${r.sz}: ${clean ? 'clean' : 'PROBLEMS'}  hands ${L.hands} (won ${L.wins}, blind paid ${L.blind}) tables ${L.tables} runs ${L.runs} beaten ${L.won} deepest ${L.deepest}  bets ${L.bets} (sides ${L.sides}, cleared ${L.clears}) raise shut ${L.shut} all in ${L.allin} overtime ${L.overtime} cards with several buffs ${L.stacked}  tricks ${L.tricks} burns ${L.burns} packs ${L.packs} (trick bags ${L.bags}, full slots ${L.boxfull}, sold the new one ${L.boxsold}, sold an own one ${L.boxswap}) bought ${L.bought} rerolls ${L.rerolls} sold ${L.sold} reloads ${r.reloads}`);
     console.log('   results ' + JSON.stringify(L.results) + '  dealers ' + Object.keys(L.dealers || {}).join(' '));
     if (r.stuck) console.log('   STUCK at ' + r.stuck); for (const x of [...new Set(r.errs)].slice(0, 8)) console.log('   ERR ' + x); for (const x of (L.bad || []).slice(0, 12)) console.log('   BAD ' + x); }
   process.exit(ok ? 0 : 1);

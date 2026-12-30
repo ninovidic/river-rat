@@ -89,17 +89,19 @@ UI.trickRow = (box, run, o) => {
     UI.hint(e, pin => {
       const why = o.why ? o.why(i) : G.trickOk(run, i, []), ok = !why || why === 'Pick a hole card first', acts = pin && !(o.locked && o.locked()) ? [] : null;
       if (acts && ok && o.use) acts.push(['Use', () => o.use(i), 'small red']);
-      if (acts) acts.push([`Sell for 1${g('cheddar')}`, () => { run.tricks.splice(i, 1); G.gain(run, 1); sound('sell'); redo(); }, 'small grey']);
-      return { title: d.name, tag: 'Trick, one use', kind: 't', text: d.text, note: ok ? '' : why, acts };
+      if (acts) acts.push([`Sell for ${RR.TUNE.trickSale}${g('cheddar')}`, () => { G.sellTrick(run, i); sound('sell'); redo(); }, 'small grey']);
+      return { title: d.name, tag: 'Trick, one use', kind: 't', text: d.text, note: ok || o.quiet ? '' : why, acts };
     });
     box.append(e);
   });
   slots(box, run.tricks.length, n); if (!run.tricks.length && !o.quiet) box.append(el('span.hint', 'Tricks'));
 };
+/* a trick used away from the table: what it pays flies from the row to the purse */
+UI.useAway = (run, i, row, purse) => { for (const e of G.trick(run, i, [])) if (e.t === 'money') { sound('jackpot'); FX.fly('coin', at(row), at(purse), { n: Math.min(14, e.v) }); } else if (e.t === 'nope') UI.toast(esc(e.text)); };
 /* both racks, for screens away from the table */
 UI.racks = (run, top) => {
   const a = el('div'), b = el('div'), w = UI.row(a, b);
-  const draw = () => { UI.charmRow(a, run, { onChange: again }); UI.trickRow(b, run, { onChange: again, use: i => { const ev = G.trick(run, i, []); for (const e of ev) if (e.t === 'money') { sound('jackpot'); const p = at(b); FX.fly('coin', p, at(top.purse), { n: Math.min(14, e.v) }); } else if (e.t === 'nope') UI.toast(esc(e.text)); again(); } }); };
+  const draw = () => { UI.charmRow(a, run, { onChange: again }); UI.trickRow(b, run, { onChange: again, use: i => { UI.useAway(run, i, b, top.purse); again(); } }); };
   const again = () => { UI.saveRun(); if (top) top.set(run.cheddar, true); draw(); if (w.changed) w.changed(); };
   w.draw = draw; draw(); return w;
 };

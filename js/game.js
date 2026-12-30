@@ -13,7 +13,8 @@ RR.TUNE = {
   endless: 2.1, shuffleAt: 18,
   time: 5, spare: 2, fee: 1,   /* hands before overtime, cheddar for each one left over, and how much the fee grows with every hand of overtime */
   kept: 5, won: 2, wonMost: 20, /* leaving a table: 1 cheddar for every 5 chips you brought and every 2 you won, but no more than 20 for those */
-  jackpot: 25, resale: 1       /* a charm straight out of a box sells for this much less than the box cost */
+  jackpot: 25, trickSale: 1,   /* what a trick of yours sells for */
+  resale: 1                    /* a charm or trick straight out of its pack sells for this much less than the pack cost */
 };
 const T = RR.TUNE;
 
@@ -149,6 +150,13 @@ G.sellCharm = function (run, uid) {
   run.charms.splice(i, 1); gain(run, v); if (G.betting(run)) G.fit(run);
   return v;
 };
+G.sellTrick = function (run, i) {
+  if (!run.tricks[i]) return 0;
+  run.tricks.splice(i, 1); gain(run, T.trickSale);
+  return T.trickSale;
+};
+/* no slot left for one more 'charm' or 'trick' */
+G.full = (run, type) => type === 'charm' ? run.charms.length >= G.slots(run) : type === 'trick' ? run.tricks.length >= G.trickSlots(run) : false;
 G.moveCharm = function (run, uid, to) {
   const i = run.charms.findIndex(c => c.uid === uid);
   if (i < 0) return;
@@ -1138,7 +1146,7 @@ RR.PACKS = {
   cards:  { name: 'Card pack', cost: 5, w: 10, show: 3, text: 'Pick 1 of 3 buffs for your deck', brief: '1 of 3 buffs' },
   cards2: { name: 'Big card pack', cost: 8, w: 4, show: 5, text: 'Pick 1 of 5 better buffs for your deck', brief: '1 of 5, better' },
   charms: { name: 'Charm box', cost: 7, w: 5, show: 3, text: 'Pick 1 of 3 charms, to keep or to sell', brief: '1 of 3 charms' },
-  tricks: { name: 'Trick bag', cost: 4, w: 6, show: 3, text: 'Pick 1 of 3 tricks', brief: '1 of 3 tricks' },
+  tricks: { name: 'Trick bag', cost: 4, w: 6, show: 3, text: 'Pick 1 of 3 tricks, to keep or to sell', brief: '1 of 3 tricks' },
   sheets: { name: 'Level-up pack', cost: 5, w: 7, show: 4, text: 'Pick 1 of 4 level-ups for your hands', brief: '1 of 4 level-ups' }
 };
 G.openShop = function (run) {
@@ -1169,9 +1177,7 @@ G.buy = function (run, what, i) {
   if (!it) return 'Sold out';
   const cost = G.price(run, it.cost);
   if (run.cheddar < cost) return 'Not enough cheddar';
-  const need = it.type === 'pack' ? { tricks: 'trick' }[it.id] : it.type; /* a bag you could take nothing from is money lost. A charm box always opens: what you can't keep, you can sell */
-  if (need === 'charm' && run.charms.length >= G.slots(run)) return 'No free charm slot. Sell one first';
-  if (need === 'trick' && run.tricks.length >= G.trickSlots(run)) return 'No free trick slot. Sell one first';
+  if (G.full(run, it.type)) return `No free ${it.type} slot. Sell one first`; /* packs always open: what you can't keep, you can sell */
   gain(run, -cost); run.stats.spent += cost;
   if (what === 'perk') shop.perk = null; else shop[what][i] = null;
   if (it.type === 'pack') { G.openPack(run, it.id); run.offer.paid = cost; return ''; }
@@ -1190,16 +1196,16 @@ G.openPack = function (run, id) {
 };
 G.takePack = function (run, i) {
   if (!run.offer) return '';
-  if (i >= 0) { const o = run.offer.options[i]; if (!o) return 'Nothing there'; if (o.type === 'charm' && run.charms.length >= G.slots(run)) return 'No free charm slot. Sell one of yours first'; if (o.type === 'trick' && run.tricks.length >= G.trickSlots(run)) return 'No free trick slot'; G.applyOffer(run, o); }
+  if (i >= 0) { const o = run.offer.options[i]; if (!o) return 'Nothing there'; if (G.full(run, o.type)) return `No free ${o.type} slot. Sell one of yours first`; G.applyOffer(run, o); }
   run.offer = null;
   return '';
 };
 G.leaveShop = function (run) { if (run.phase !== 'shop') return; run.offer = null; G.rollTables(run); };
 
-/* Or sell a charm straight out of its box: for a little less than the box cost, or for its own price if that is more. */
+/* Or sell a charm or a trick straight out of its pack: for a little less than the pack cost, or for its own price if that is more. */
 G.pickPrice = function (run, i) {
-  const o = run.offer; if (!o || o.kind !== 'pack' || !o.options[i] || o.options[i].type !== 'charm') return 0;
-  return Math.max((o.paid || G.price(run, RR.PACKS[o.pack].cost)) - T.resale, G.sellPrice(o.options[i]));
+  const o = run.offer, x = o && o.kind === 'pack' && o.options[i], own = !x ? 0 : x.type === 'charm' ? G.sellPrice(x) : x.type === 'trick' ? T.trickSale : 0;
+  return own && Math.max((o.paid || G.price(run, RR.PACKS[o.pack].cost)) - T.resale, own);
 };
 G.sellPick = function (run, i) {
   const v = G.pickPrice(run, i);
