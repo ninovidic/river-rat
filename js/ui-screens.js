@@ -60,7 +60,7 @@ S.pick = run => UI.go('pick', app => {
   const start = run.phase === 'start', kind = run.offer.kind; FX.theme(start ? 'title' : kind === 'boss' ? 'win' : UI.felt()); A.play(start ? 'title' : 'shop'); const top = UI.topbar(run);
   const head = { start: ['Pick a lucky charm', (run.tutorial ? 'Charms make your winning hands hit harder. ' : '') + 'One stays with you, two go back in the drain.'], cards: ['Fix the deck', 'You all play from the same deck, but only you get paid for buffed cards.'], fancy: ['Fix the deck', 'The good stuff, as promised.'], charm: ['Pick a charm', 'Charms fire left to right on every win.'], boss: ['Boss prize', 'Nothing common in this box.'] }[kind];
   const done = () => { UI.saveRun(); UI.checkUnlocks(run); UI.resume(run); };
-  const c = UI.choices(run, run.offer.options, { confirm: start ? 'Take it' : 'Take it', pick: i => { const ok = G.takeDraft(run, i); if (ok) UI.saveRun(); return ok ? '' : 'No free charm slot. Tap one of yours to sell it'; }, done, skip: start ? null : ['Skip', () => { G.takeDraft(run, -1); sound('money', { n: 3 }); top.set(run.cheddar, true); done(); }, `+3${g('cheddar')}`] });
+  const c = UI.choices(run, run.offer.options, { confirm: start ? 'Take it' : 'Take it', pick: i => { const ok = G.takeDraft(run, i); if (ok) UI.saveRun(); return ok ? '' : 'No free charm slot. Tap one of yours to sell it'; }, done, skip: start ? null : ['Skip', () => { G.takeDraft(run, -1); sound('money', { n: RR.TUNE.skip }); top.set(run.cheddar, true); done(); }, `+${RR.TUNE.skip}${g('cheddar')}`] });
   app.append(top, el('div.pickhead', [el('h1', head[0]), el('p', head[1])]), c.box, c.foot, start ? el('div.racks') : UI.racks(run, top));
 });
 
@@ -83,12 +83,20 @@ S.tables = run => UI.go('tables', app => {
 /* ---------- cashing out ---------- */
 S.cash = run => UI.go('cash', app => {
   const c = run.cash, D = RR.DEALERS[c.d], f = run.fight, top = UI.topbar(run), last = D.final && !run.won; FX.theme(D.boss ? 'win' : UI.felt()); A.play('shop'); if (run.tutorial) { UI.meta.hints.done = 1; UI.saveMeta(); }
-  const rows = c.rows.map(r => el('div.cashrow.wait', `<span>${esc(r[0])}</span><i></i><b>${r[1]}${g('cheddar')}</b>`)), sum = el('b', '0'), total = el('div.cashrow.sum', [el('span', 'Total'), el('i'), el('b', [sum, el('i.g.g-cheddar')])]);
+  const rows = c.rows.map(r => el('div.cashrow.wait', `<span>${esc(r[0])}</span><i></i><b>${RR.fmt(r[1])}${g('cheddar')}</b>`)), sum = el('b', '0'), total = el('div.cashrow.sum', [el('span', 'Total'), el('i'), el('b', [sum, el('i.g.g-cheddar')])]);
   const extra = (c.extra || []).map(x => { const i = UI.offerInfo(run, x); return el('div.gift.wait', [UI.tile(x.type === 'sheet' ? 'sheet' : x.id, { sheet: 's', trick: 't' }[x.type] || '', 5.4), el('p', x.type === 'sheet' ? `<b>${RR.HANDS[x.cat]}</b> is now level ${G.level(run, x.cat)}` : `<b>${i.title}</b> goes up your sleeve`)]); });
   let done = false; const next = btn(last ? 'Take the penthouse' : 'Pick your prize', () => { if (done) return; done = true; G.afterCash(run); UI.saveRun(); UI.checkUnlocks(run); UI.resume(run); }, 'go wide');
   const box = el('div.slip', [el('div.loser', [PIC(c.d, 'hurt', 13), el('div', `<h1>${D.name} is busted</h1><p class="quote">${esc(D.bust)}</p><p class="note">${f ? `${D.lives ? `${f.wins} hands won` : `${f.wins} of ${f.hand} hands won`}${f.overkill ? ', with overkill' : ''}` : ''}</p>`)]), el('div.cashrows', [...rows, total]), ...extra, next]);
-  app.append(top, box); top.set(run.cheddar - c.total); let v = 0, base = run.cheddar - c.total, fast = false; box.addEventListener('pointerdown', () => { fast = true; }); const w = ms => fast ? wait(ms / 5) : wait(ms);
-  (async () => { await w(520); for (const [i, r] of c.rows.entries()) { if (!rows[i].isConnected) return; rows[i].classList.remove('wait'); rows[i].classList.add('come'); const n = Math.min(8, r[1]); for (let k = 0; k < n; k++) { v += k === n - 1 ? r[1] - n + 1 : 1; sum.textContent = v; sound('money', { n: Math.min(9, v / 2) }); await w(55); } FX.fly('coin', at(rows[i].lastChild), at(top.purse), { n: Math.min(8, r[1]), d: 0.35 }); top.set(base + v, true); await w(200); } UI.kick(total, 'slam'); sound('buy'); for (const e of extra) { e.classList.remove('wait'); e.classList.add('come'); sound('levelup'); await w(200); } })();
+  app.append(top, box); top.set(run.cheddar - c.total); let v = 0; const base = run.cheddar - c.total; box.addEventListener('pointerdown', () => { UI.rush = 5; });
+  (async () => {
+    await wait(280);
+    for (const [i, r] of c.rows.entries()) {
+      if (!rows[i].isConnected) return; rows[i].classList.remove('wait'); rows[i].classList.add('come'); const n = Math.min(8, r[1]);
+      for (let k = 1; k <= n; k++) { const now = v + Math.round(r[1] * k / n); sum.textContent = RR.fmt(now); sound('money', { n: Math.min(9, now / 2) }); await wait(42); }
+      v += r[1]; FX.fly('coin', at(rows[i].lastChild), at(top.purse), { n: Math.min(8, r[1]), d: 0.35 }); top.set(base + v, true); await wait(150);
+    }
+    UI.kick(total.lastChild, 'slam'); sound('buy'); for (const e of extra) { e.classList.remove('wait'); e.classList.add('come'); sound('levelup'); await wait(180); }
+  })();
   UI.keys = { Enter: () => next.click(), Space: () => next.click() };
 });
 
@@ -108,8 +116,8 @@ S.shop = run => UI.go('shop', app => {
     e.append(b); return e;
   };
   const draw = (what, i) => {
-    if (what) { const box = what === 'items' ? shelf : back, k = what === 'perk' ? 2 : i; box.children[k].replaceWith(ware(null)); UI.$$('.ware .price', app).forEach(() => { }); refresh(); return; }
-    shelf.textContent = ''; back.textContent = ''; shelf.append(...[0, 1, 2].map(k => ware(run.shop.items[k], 'items', k))); back.append(...run.shop.packs.map((p, k) => ware(p, 'packs', k)), ware(run.shop.perk, 'perk', 0)); refresh(); UI.fit();
+    if (what) { const box = what === 'items' ? shelf : back, k = what === 'perk' ? 2 : i; box.style.minHeight = (box.offsetHeight / UI.rem()).toFixed(2) + 'rem'; /* the rest stays where it is */ box.children[k].replaceWith(ware(null)); refresh(); return; }
+    shelf.textContent = ''; back.textContent = ''; shelf.style.minHeight = back.style.minHeight = ''; shelf.append(...[0, 1, 2].map(k => ware(run.shop.items[k], 'items', k))); back.append(...run.shop.packs.map((p, k) => ware(p, 'packs', k)), ware(run.shop.perk, 'perk', 0)); refresh(); if (UI.screen === 'shop' && shelf.isConnected) UI.fit();
   };
   /* prices and what you can afford change with every purchase */
   const refresh = () => {
@@ -120,7 +128,7 @@ S.shop = run => UI.go('shop', app => {
   const roll = btn('Reroll', () => { if (waiting()) return; if (!G.reroll(run)) { sound('nope'); say('broke'); return; } UI.saveRun(); sound('reroll'); say('roll'); top.set(run.cheddar, true); draw(); Array.from(shelf.children).forEach((e, i) => { e.style.animationDelay = i * 70 + 'ms'; e.classList.add('come'); }); }, 'blue', { sub: ' ', sound: 'tick', why: () => 'Not enough cheddar' });
   const leave = btn('Next table', () => { if (waiting()) return; G.leaveShop(run); UI.saveRun(); UI.resume(run); }, 'go wide');
   const open = () => waiting() && UI.screen === 'shop' && !UI.$('.opening:not(.bye)') && UI.openPack(run, () => { UI.saveRun(); UI.checkUnlocks(run); sync(); }, sync), sync = () => { top.set(run.cheddar, true); racks.draw(); refresh(); };
-  app.append(top, el('div.keeper', [face.el, el('div', [el('h1', 'Patch\'s back room'), bub])]), racks, shelf, back, el('div.foot', [roll, leave])); draw(); say('hello');
+  draw(); app.append(top, el('div.keeper', [face.el, el('div', [el('h1', 'Patch\'s back room'), bub])]), racks, shelf, back, el('div.foot', [roll, leave])); say('hello');
   UI.keys = { R: () => roll.click(), Enter: () => leave.click() }; if (waiting()) root.setTimeout(open, 350);
 });
 /* rip a pack open and choose. A charm box or a trick bag shows your own ones too: to compare, and to sell one when you need its slot. sold() tells the shop */
@@ -128,9 +136,9 @@ UI.openPack = (run, after, sold) => {
   const id = run.offer.pack, P = RR.PACKS[id], type = { charms: 'charm', tricks: 'trick' }[id], art = RR.packArt(id), cv = UI.sprite(art, 16, 'bigpack'), room = el('div.opening', [el('h2', P.name), cv], { role: 'dialog', 'aria-modal': 'true', 'aria-label': P.name }), keys = UI.keys; doc.body.append(room); let ripped = false;
   const close = () => { room.classList.add('bye'); root.setTimeout(() => room.remove(), 160); UI.keys = keys; UI.layout(); after(); UI.fit(); };
   const rip = async () => {
-    if (ripped || !room.isConnected) return; ripped = true; cv.classList.add('shaky'); sound('roll', { d: 0.5 }); await wait(560); if (!room.isConnected) return; const r = cv.getBoundingClientRect(); FX.shatter(art, r, { v: 44 }); FX.burst('confetti', r.left + r.width / 2, r.top + r.height / 2, { n: 46, v: 200, up: 80 }); FX.ring(r.left + r.width / 2, r.top + r.height / 2, '#fff6c9', { r: 190 }); sound('rip'); sound('sparkle'); FX.shake(0.35); FX.pulse(0.7); cv.remove();
+    if (ripped || !room.isConnected) return; ripped = true; cv.classList.add('shaky'); sound('roll', { d: 0.5 }); await wait(560); if (!room.isConnected) return; const r = cv.getBoundingClientRect(); FX.shatter(art, r, { v: 112, up: 30, g: 150, life: 0.62 }); FX.burst('confetti', r.left + r.width / 2, r.top + r.height / 2, { n: 46, v: 200, up: 80 }); FX.ring(r.left + r.width / 2, r.top + r.height / 2, '#fff6c9', { r: 190 }); sound('rip'); sound('sparkle'); FX.shake(0.35); FX.pulse(0.7); cv.remove();
     const text = el('p.lead'), purse = el('b'), mine = type && el('div.mine', [el('div.minehead', [el('span', `Your ${id} <small>Tap one to compare or sell</small>`), purse])]);
-    const money = () => { purse.innerHTML = run.cheddar + g('cheddar'); }, say = () => { text.textContent = G.full(run, type) ? 'Your slots are full. Sell one of yours to make room, or sell the new one.' : P.text; };
+    const money = () => { purse.innerHTML = RR.short(run.cheddar) + g('cheddar'); }, say = () => { text.textContent = G.full(run, type) ? 'Your slots are full. Sell one of yours to make room, or sell the new one.' : P.text; };
     /* what you pick or sell is saved at once, not after the show */
     const c = UI.choices(run, run.offer.options, Object.assign({ pick: i => { const why = G.takePack(run, i); if (!why) UI.saveRun(); else if (mine) UI.kick(mine, 'no'); return why; }, done: close },
       type ? { sell: { price: i => G.pickPrice(run, i), go: i => { const v = G.sellPick(run, i); UI.saveRun(); money(); sold(); return v; } } } : { skip: ['Skip', () => { G.takePack(run, -1); close(); }] }));
@@ -141,6 +149,8 @@ UI.openPack = (run, after, sold) => {
     }
     room.append(text, ...(mine ? [mine] : []), c.box, c.foot); UI.fit(room); UI.saveRun();
   };
+  /* its pictures are made while it still shakes, so nothing hangs when it bursts */
+  for (const x of run.offer.options) UI.soon(() => { const i = UI.offerInfo(run, x); if (i.cards) for (const c of i.cards) UI.soon(() => { RR.cardPx(c, 0); RR.auraPx(c, 0); }); else RR.icon(i.pic[0], i.pic[1]); });
   sound('open'); root.setTimeout(rip, 420 / UI.meta.speed); UI.keys = {};
 };
 

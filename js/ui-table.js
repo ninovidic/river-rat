@@ -4,8 +4,10 @@
 'use strict';
 const RR = root.RR, { G, FX, Audio: A, UI, H } = RR, { el, g, rich, sound, at, esc } = UI, doc = root.document;
 const T = UI.table = {};
-let run, f, D, box, q, cards, sel, face, busy, fire, slots, base = 78, oddsJob, dead = true, view, arming, step, hot, sayId = 0, stopLoop, shownOdds, settled, laid = false, held = 1, combo;
+let run, f, D, box, q, cards, sel, face, busy, fire, slots, base = 78, oddsJob, dead = true, view, arming, step, hot, sayId = 0, stopLoop, shownOdds, settled, laid = false, held = 1, combo, rest = [], gone, dust, bite;
 const wait = ms => dead ? Promise.resolve() : UI.wait(ms);
+/* lets the browser show a picture before the next piece of work */
+const nextPic = () => new Promise(ok => root.setTimeout(ok, 20));
 const pickOne = l => l[Math.floor(Math.random() * l.length)];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -22,7 +24,7 @@ T.describe = key => {
 /* ---------- building the screen ---------- */
 T.open = (r, o) => UI.go('table', app => build(app, r), o);
 function build(app, r) {
-  run = UI.run = r; f = run.fight; D = RR.DEALERS[f.d]; cards = new Map(); sel = new Set(); busy = false; dead = false; laid = false; arming = null; shownOdds = null; oddsJob = null; UI.rush = 1;
+  run = UI.run = r; f = run.fight; D = RR.DEALERS[f.d]; cards = new Map(); sel = new Set(); busy = false; dead = false; laid = false; gone = false; dust = bite = null; rest = []; arming = null; shownOdds = null; oddsJob = null; UI.rush = 1;
   view = { stack: f.stack, bank: f.bank, max: f.bankMax, cheddar: run.cheddar, burns: f.burns, score: 0 };
   FX.theme(UI.felt()); A.heat = 0; A.play(D.final ? 'cat' : D.boss ? 'boss' : 'table'); UI.meta.met[f.d] = 1;
   q = { circ: {} };
@@ -51,15 +53,15 @@ function build(app, r) {
   stopLoop = FX.each(loop); UI.leave = () => { dead = true; stopLoop(); A.heat = 0; };
   UI.menu = () => UI.gameMenu(run);
   for (const e of [face.el, q.bubble]) e.addEventListener('click', () => { if (!q.bubble.hidden) { hush(); sound('drop'); } });
-  T.resize(); charms(); circles(); paintNumbers(); sync(true); controls(); keys();
+  T.resize(true); charms(); circles(); paintNumbers(); sync(true); controls(); keys(); for (const m of ['hurt', 'talk', 'happy', 'blink']) UI.soon(() => RR.portrait(f.d, m));
   if (f.over || run.phase !== 'table') { finish(); return; }
-  if (!f.hand) { UI.kick(q.scene, 'enter'); root.setTimeout(() => { if (!dead) say(introLine(), true); }, 420); }
+  if (!f.hand) { UI.kick(face.el, 'enter'); root.setTimeout(() => { if (!dead) say(introLine(), true); }, 420); }
 }
 const introLine = () => run.tutorial && f.d === 'fish' && !UI.meta.hints.done ? 'Hi! I\'m Finn. First week. Put chips on the Ante, as many as you like, and the {b:Blind} matches it. Then deal!' : pickOne(D.hello);
 const bankName = () => D.lives ? ['7th of 9 lives', '8th of 9 lives', 'last life'][f.life] : 'bankroll';
 const ruleText = () => { const d = RR.DEALERS[f.d]; return d.phases ? d.phases[f.life].text : d.text; };
 
-T.resize = () => {
+T.resize = first => {
   if (dead || !box) return;
   const tall = !UI.wide, extra = UI.H - 68;
   const more = Math.max(0, extra), set = (k, v) => box.style.setProperty(k, v.toFixed(2) + 'rem');
@@ -68,7 +70,7 @@ T.resize = () => {
   set('--dw', tall ? Math.min(7.6, 5 + more * 0.14) : Math.min(9.6, 7.6 + more * 0.12));
   if (UI.side) { set('--hw', 9); set('--cw', Math.min(8.6, (UI.W - 40) / 5.6)); set('--dw', 6.6); }
   const fw = tall ? Math.min(22, 13.6 + more * 0.45, Math.min(UI.W, 54) * 0.46) : UI.side ? Math.max(12, Math.min(22, UI.H - 35)) : Math.min(29, 27 + more * 0.2); set('--fw', fw); face.k = UI.scaleFor({ w: 64 }, fw); face.dirty = 1; face.el.style.width = '';
-  measure(); for (const c of cards.values()) { c.k = 0; seat(c, true); }
+  if (first === true) return; measure(); for (const c of cards.values()) { c.k = 0; seat(c, true); }
 };
 function measure() {
   if (!box) return; const o = box.getBoundingClientRect(); slots = { dealer: [], board: [], hole: [] };
@@ -85,7 +87,7 @@ function make(id, place, i, up, from) {
   const c = { id, d, el: e, cv, fire, place, i, up: !!up, flip: 1, x: 0, y: 0, r: 0, s: 1, vx: 0, vy: 0, vr: 0, vs: 0, z: 1, k: 0, off: Math.floor(Math.random() * 24), jit: (Math.random() - 0.5) * 2.4 };
   cards.set(id, c); q.layer.append(e); seat(c, true);
   if (from) { c.x = from.x; c.y = from.y; c.s = 0.55; c.r = -40 + Math.random() * 30; }
-  draw(c); label(c);
+  draw(c); label(c); pose(c); if (!c.up) UI.soon(() => { RR.cardPx(c.d, c.off); RR.auraPx(c.d, c.off); });
   e.addEventListener('click', () => tapCard(c));
   e.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && c.up && (c.d.b || c.d.x)) UI.tip(e, cardTip(c.d)); });
   e.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && !UI.tipOpen(e)) UI.untip(e); });
@@ -100,7 +102,8 @@ UI.cardTip = cardTip;
 function label(c) { c.el.classList.toggle('up', c.up); c.el.setAttribute('aria-label', c.up ? UI.cardLabel(c.d) : 'Face-down card'); if (c.place === 'hole') c.el.setAttribute('aria-pressed', sel.has('hole' + c.i)); }
 function draw(c, t) {
   if (!c.k) c.k = Math.max(1, Math.min(7, Math.ceil(base * Math.max(1, c.z) * UI.dpr() / RR.CW - 0.15)));
-  const n = (t || 0) + c.off, open = c.up && !c.fx; c.px = c.fx || (c.up ? RR.cardPx(c.d, n) : RR.backPx(UI.felt())); UI.paint(c.cv, c.px, c.k); UI.flames(c.fire, open && c.d, n, c.k); c.el.classList.toggle('many', !c.fire.hidden);
+  if (t != null) c.t = t; const n = (c.t || 0) + c.off, open = c.up && !c.fx, px = c.fx || (c.up ? RR.cardPx(c.d, n) : RR.backPx(UI.felt()));
+  if (c.px !== px || c.on !== c.k) { c.px = px; c.on = c.k; UI.paint(c.cv, px, c.k); } UI.flames(c.fire, open && c.d, n, c.k); c.el.classList.toggle('many', !c.fire.hidden);
 }
 /* aim a card at its slot */
 function seat(c, snap) {
@@ -112,30 +115,34 @@ function seat(c, snap) {
   if (snap) { c.x = c.tx; c.y = c.ty; c.r = c.tr; c.s = c.ts; c.vx = c.vy = c.vr = c.vs = 0; } c.wake = 1;
 }
 function turn(c, up) { if (c.up === up && c.flip >= 1) return; c.next = up; c.flip = 0; c.wake = 1; sound('flip'); }
+/* puts a card where its springs have it */
+function pose(c) {
+  const f = c.flip < 1, fx = f ? Math.max(0.04, Math.abs(Math.cos(c.flip * Math.PI))) : 1, tilt = Math.max(-16, Math.min(16, c.vx * 0.011));
+  c.el.style.transform = `translate3d(${c.x.toFixed(1)}px,${(c.y - (f ? Math.sin(c.flip * Math.PI) * base * 0.14 : 0)).toFixed(1)}px,0) translate(-50%,-50%) rotate(${(c.r + tilt).toFixed(2)}deg) scale(${(c.s * fx).toFixed(3)},${c.s.toFixed(3)})`;
+}
 function loop(dt) {
   if (dead) return;
   const n = Math.max(1, Math.ceil(dt / 0.012)), d = dt / n, sp = Math.min(2.4, UI.meta.speed * UI.rush);
   for (const c of cards.values()) {
     if (c.flip < 1) { const was = c.flip; c.flip = Math.min(1, c.flip + dt * 5.4 * sp); if (was < 0.5 && c.flip >= 0.5) { c.up = c.next; draw(c); label(c); } c.wake = 1; }
     if (!c.wake) continue;
-    if (FX.calm) { c.x = c.tx; c.y = c.ty; c.r = c.tr; c.s = c.ts; c.vx = c.vy = c.vr = c.vs = 0; c.flip = 1; if (c.next != null && c.up !== c.next) { c.up = c.next; draw(c); label(c); } c.el.style.transform = `translate3d(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${c.r.toFixed(1)}deg) scale(${c.s.toFixed(3)})`; c.wake = 0; continue; }
+    if (FX.calm) { c.x = c.tx; c.y = c.ty; c.r = c.tr; c.s = c.ts; c.vx = c.vy = c.vr = c.vs = 0; c.flip = 1; if (c.next != null && c.up !== c.next) { c.up = c.next; draw(c); label(c); } pose(c); c.wake = 0; continue; }
     for (let i = 0; i < n; i++) { const K = 330, F = 27; c.vx += ((c.tx - c.x) * K - c.vx * F) * d * sp; c.vy += ((c.ty - c.y) * K - c.vy * F) * d * sp; c.vr += ((c.tr - c.r) * 260 - c.vr * 20) * d * sp; c.vs += ((c.ts - c.s) * 380 - c.vs * 24) * d * sp; c.x += c.vx * d; c.y += c.vy * d; c.r += c.vr * d; c.s += c.vs * d; }
-    const fx = c.flip < 1 ? Math.max(0.04, Math.abs(Math.cos(c.flip * Math.PI))) : 1, tilt = Math.max(-16, Math.min(16, c.vx * 0.011));
-    c.el.style.transform = `translate3d(${c.x.toFixed(1)}px,${(c.y - (c.flip < 1 ? Math.sin(c.flip * Math.PI) * base * 0.14 : 0)).toFixed(1)}px,0) translate(-50%,-50%) rotate(${(c.r + tilt).toFixed(2)}deg) scale(${(c.s * fx).toFixed(3)},${c.s.toFixed(3)})`;
+    pose(c);
     if (c.flip >= 1 && Math.abs(c.vx) + Math.abs(c.vy) + Math.abs(c.vr) < 0.6 && Math.abs(c.tx - c.x) + Math.abs(c.ty - c.y) < 0.3 && Math.abs(c.ts - c.s) < 0.002) c.wake = 0;
   }
   fire.heat = hot; fire.step(dt);
   if (oddsJob && oddsJob.n < 6000) { const r = oddsJob.o.step(90); oddsJob.n = r.runs; if (r.runs >= 270) showOdds(r.win, r.tie); }
 }
-/* buffed cards shimmer */
-const shimmer = { el: null, always: false, draw: t => { if (!dead) for (const c of cards.values()) if (c.up && c.d.b && !c.fx && c.flip >= 1 && UI.frameReady(c.d, t + c.off)) draw(c, t); } }; shimmer.el = doc.documentElement; UI.live(shimmer);
+/* buffed cards shimmer, a third of them at a time */
+for (const k of [0, 1, 2]) UI.live({ el: doc.documentElement, draw: t => { if (!dead) for (const c of cards.values()) if (c.off % 3 === k && c.up && c.d.b && !c.fx && c.flip >= 1 && UI.frameReady(c.d, t + c.off)) draw(c, t); } });
 const drop = c => { cards.delete(c.id); c.el.remove(); };
 /* send cards off the table */
-function sweep(list, to) { const p = spot(to || q.shoe); list.forEach((c, i) => { cards.delete(c.id); c.el.style.pointerEvents = 'none'; c.el.style.transition = 'opacity .24s ' + (0.04 + i * 0.02) + 's'; const t0 = c; t0.tx = p.x; t0.ty = p.y; c.el.style.opacity = 0; c.el.animate && c.el.animate([{ transform: c.el.style.transform }, { transform: `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%) rotate(${-50 + Math.random() * 100}deg) scale(.4)` }], { duration: 280 / Math.min(2, UI.meta.speed), delay: i * 18, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'both' }); root.setTimeout(() => c.el.remove(), 360 + i * 20); }); }
+function sweep(list, to) { const p = spot(to || q.shoe); list.forEach((c, i) => { cards.delete(c.id); if (FX.calm) { c.el.remove(); return; } c.el.style.pointerEvents = 'none'; c.el.style.transition = 'opacity .24s ' + (0.04 + i * 0.02) + 's'; const t0 = c; t0.tx = p.x; t0.ty = p.y; c.el.style.opacity = 0; c.el.animate && c.el.animate([{ transform: c.el.style.transform }, { transform: `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%) rotate(${-50 + Math.random() * 100}deg) scale(.4)` }], { duration: 280 / Math.min(2, UI.meta.speed), delay: i * 18, easing: 'cubic-bezier(.5,0,.9,.6)', fill: 'both' }); root.setTimeout(() => c.el.remove(), 360 + i * 20); }); }
 const inPlace = p => Array.from(cards.values()).filter(c => c.place === p).sort((a, b) => a.i - b.i);
 
 /* put everything where the engine says it is, without theatre */
-function sync(snap) {
+function sync(snap, later) {
   const h = f.h; view.stack = f.stack; view.bank = f.bank; view.max = f.bankMax; view.cheddar = run.cheddar; view.burns = f.burns;
   const m = G.mods(run), r = G.rule(run), over = !h || h.stage === 'end'; if (G.betting(run)) lay(snap); else laid = false;
   if (!h) { setSlots('hole', 2 + m.hole); setSlots('dealer', 2 + (r.hole || 0)); measure(); paintNumbers(); preview(); return; }
@@ -151,19 +158,20 @@ function sync(snap) {
     let c = cards.get(id); if (!c) { if (over && gone(id)) continue; c = make(id, place, i, up); }
     c.place = place; c.i = i; const live = G.anyCard(run, id); if (live) c.d = Object.assign({}, live); if (c.flip >= 1) c.up = up; c.fx = null; c.el.classList.toggle('preview', !!ghost); draw(c); label(c); seat(c, snap);
   }
-  paintNumbers(); preview();
+  paintNumbers(); if (!later) preview();
 }
 
 /* ---------- numbers ---------- */
 function count(e, v) { const t = RR.fmt(v); if (e.textContent !== t) { e.textContent = t; e.dataset.len = t.length > 9 ? 'xl' : t.length > 6 ? 'l' : ''; } }
+const piles = {};
 function pile(n) {
-  const p = new RR.Px(40, 34), P = RR.artParts, cols = [['#e8364f', 8], ['#3f8fd0', 20], ['#3fae6b', 32]]; let left = n;
+  n = Math.min(27, n); if (piles[n]) return piles[n]; const p = piles[n] = new RR.Px(40, 34), cols = [['#e8364f', 8], ['#3f8fd0', 20], ['#3fae6b', 32]]; let left = n;
   cols.forEach(([c, x], k) => { const t = Math.min(9, Math.max(0, Math.ceil(left * 9 / 27 - 0.01) && Math.min(left, 9))); left -= t; for (let i = 0; i < t; i++) p.part(z => { z.ell(x, 30 - i * 3 - (k === 1 ? 0 : 1), 6, 2.4, RR.mix(c, RR.INK, 0.25)); z.ell(x, 29 - i * 3 - (k === 1 ? 0 : 1), 6, 2.2, c); z.rect(x - 3, 29 - i * 3 - (k === 1 ? 0 : 1), 2, 1, '#fffaf0'); z.rect(x + 2, 29 - i * 3 - (k === 1 ? 0 : 1), 2, 1, '#fffaf0'); }); });
   return p;
 }
 /* chips in front of you. While you bet, the ones on the circles have already left the stack */
 const front = () => Math.max(0, laid ? view.stack - G.placed(run) - G.fee(run) : view.stack);
-function paintStack() { const n = front(); q.stackN.textContent = RR.fmt(n); UI.paint(q.stackPic, pile(n), 4); q.stack.classList.toggle('low', view.stack <= Math.max(5, f.stackMax * 0.25)); }
+function paintStack() { const n = front(), t = RR.short(n); q.stackN.textContent = t; q.stackN.dataset.n = t.length; const p = pile(n); if (q.pile !== p) UI.paint(q.stackPic, q.pile = p, 4); q.stack.classList.toggle('low', view.stack <= Math.max(5, f.stackMax * 0.25)); }
 function paintNumbers() {
   paintStack();
   const n = Math.max(3, view.burns); q.burns.innerHTML = '<span>' + Array.from({ length: Math.min(8, Math.max(view.burns, Math.min(n, 3 + G.mods(run).burns))) }, (_, i) => g(i < view.burns ? 'burn' : 'burnt')).join('') + '</span><small>burns</small>'; q.burns.setAttribute('aria-label', view.burns + ' burns left');
@@ -171,7 +179,7 @@ function paintNumbers() {
   UI.$('b', q.shoe).textContent = f.shoe.length;
 }
 function setBank(v, quiet) {
-  const p = Math.max(0, Math.min(1, v / view.max)) * 100; view.bank = v; q.bank.style.setProperty('--p', p + '%'); UI.$('b', q.bank).textContent = `${RR.fmt(v)} / ${RR.fmt(view.max)}`; q.bank.classList.toggle('low', p < 25);
+  const p = Math.max(0, Math.min(1, v / view.max)) * 100; view.bank = v; q.bank.style.setProperty('--k', v > 0 ? Math.max(0.012, p / 100) : 0); UI.$('b', q.bank).textContent = `${RR.fmt(v)} / ${RR.fmt(view.max)}`; q.bank.classList.toggle('low', p < 25);
   if (!quiet) UI.kick(q.bank, 'hit');
 }
 function setMoney(v) { view.cheddar = v; q.top.set(v, true); }
@@ -192,13 +200,14 @@ function preview() {
 }
 
 /* ---------- win chance ---------- */
-function newOdds() { oddsJob = null; if (!busy && G.betting(run)) { clock(); return; } q.oddsL.textContent = 'Win chance'; q.odds.dataset.k = ''; const on = UI.meta.odds && G.canAct(run) && !busy; q.odds.classList.toggle('off', !on); q.odds.hidden = !UI.meta.odds; if (on) oddsJob = { o: G.odds(run), n: 0 }; else { q.oddsN.textContent = '–'; q.oddsBar.style.width = 0; shownOdds = null; } }
-function showOdds(w, t) { const v = Math.round((w + t / 2) * 100); shownOdds = v; q.oddsN.textContent = v + '%'; q.oddsBar.style.width = v + '%'; q.odds.dataset.k = v >= 55 ? 'good' : v >= 40 ? 'mid' : 'bad'; }
+function newOdds() { oddsJob = null; if (!busy && G.betting(run)) { clock(); return; } q.oddsL.textContent = 'Win chance'; q.odds.dataset.k = ''; const on = UI.meta.odds && G.canAct(run) && !busy; q.odds.classList.toggle('off', !on); q.odds.hidden = !UI.meta.odds; if (on) oddsJob = { o: G.odds(run), n: 0 }; else { q.oddsN.textContent = '–'; fillOdds(0); shownOdds = null; } }
+const fillOdds = v => { q.oddsBar.style.transform = `scaleX(${v / 100})`; };
+function showOdds(w, t) { const v = Math.round((w + t / 2) * 100); shownOdds = v; q.oddsN.textContent = v + '%'; fillOdds(v); q.odds.dataset.k = v >= 55 ? 'good' : v >= 40 ? 'mid' : 'bad'; }
 
 /* between hands the same spot shows how much table time is left */
 function clock() {
   const left = G.timeLeft(run), t = G.time(run); q.odds.hidden = false; q.odds.classList.remove('off'); shownOdds = null; q.odds.dataset.k = left > 1 ? 'time' : left ? 'last' : 'late';
-  q.oddsL.textContent = left ? 'Hand' : 'Overtime'; q.oddsN.textContent = left ? `${f.hand + 1} of ${t}` : `−${G.fee(run)}`; q.oddsBar.style.width = Math.min(100, Math.round(f.hand / t * 100)) + '%';
+  q.oddsL.textContent = left ? 'Hand' : 'Overtime'; q.oddsN.textContent = left ? `${f.hand + 1} of ${t}` : `−${G.fee(run)}`; fillOdds(Math.min(100, Math.round(f.hand / t * 100)));
 }
 
 /* ---------- charms and tricks ---------- */
@@ -262,7 +271,10 @@ function paintDeal() { const t = q.go && q.go.isConnected && UI.$('small', q.go)
 /* The next bets go down by themselves, the way you left them. False while the chips for them are still on their way to you. */
 function lay(quiet) {
   if (laid) return true; if (dead || !G.betting(run) || view.stack < G.placed(run) + G.fee(run)) return false; laid = true;
-  if (!quiet) { const s = at(q.stack); for (const id in q.circ) { const v = id === 'play' ? 0 : id === 'ante' ? run.ante : id === 'blind' ? G.blindFor(run, run.ante) : run.side[id]; if (v) { FX.fly('chip', s, at(q.circ[id].el), { n: Math.min(5, v), d: 0.24 }); UI.kick(q.circ[id].el, 'bump'); } } sound('chip', { n: 1 }); }
+  if (!quiet) {
+    const s = at(q.stack), go = []; for (const id in q.circ) { const v = id === 'play' ? 0 : id === 'ante' ? run.ante : id === 'blind' ? G.blindFor(run, run.ante) : run.side[id]; if (v) go.push([q.circ[id].el, v, at(q.circ[id].el)]); }
+    for (const [e, v, p] of go) { FX.fly('chip', s, p, { n: Math.min(5, v), d: 0.24 }); UI.kick(e, 'bump'); } sound('chip', { n: 1 });
+  }
   paintCircles(); paintStack(); return true;
 }
 /* chips on one circle. faint: a word for an empty one */
@@ -297,8 +309,13 @@ function banner(text, cls, sub, ms) {
   const b = q.banner; b.className = 'banner ' + (cls || ''); b.innerHTML = `<b aria-label="${esc(text)}">${Array.from(text).map((c, i) => `<i style="--i:${i}">${c === ' ' ? '&nbsp;' : esc(c)}</i>`).join('')}</b>${sub ? `<span>${rich(sub)}</span>` : ''}`; b.hidden = false; UI.kick(b, 'in');
   const id = b._id = (b._id || 0) + 1; root.setTimeout(() => { if (b._id === id) b.hidden = true; }, (ms || 1300) / Math.min(2, UI.meta.speed));
 }
-/* several words from one spot fan out instead of piling up */
-const popAt = (e, html, cls, ms, dy) => { const p = at(e), now = root.performance.now(), r = UI.rem(); e._n = now - (e._t || 0) < 420 ? (e._n || 0) + 1 : 0; e._t = now; const k = e._n; UI.pop(p.x + [0, 1.9, -1.9, 1, -1][k % 5] * r * 1.25, p.top + (dy || 0) * p.h - (k % 3) * r * 1.3, html, cls, ms); };
+/* words from one spot stand above each other: a new one lifts the older ones by a line. The last three stay, on a tall phone the last two, so they never reach the score */
+const popAt = (e, html, cls, ms, dy) => {
+  const p = at(e), k = dy || 0, piles = e._words || (e._words = {}), old = (piles[k] || []).filter(x => x.isConnected), n = UI.pop(p.x, p.top + k * p.h, html, cls, ms);
+  if (old.length) { const h = n.offsetHeight; for (const x of old) x.style.setProperty('--up', (x._up = (x._up || 0) - h) + 'px'); if (old.length > (UI.wide ? 2 : 1)) away(old.shift()); }
+  piles[k] = old.concat(n); return n;
+};
+const away = x => { x.classList.add('bye'); root.setTimeout(() => x.remove(), 90); }; let paidWords = [];
 const seen = new Set();
 function tag(html, bad) { q.dtag.hidden = !html; if (html) { q.dtag.innerHTML = html; q.dtag.classList.toggle('bad', !!bad); UI.kick(q.dtag, 'in'); } }
 
@@ -312,7 +329,7 @@ function controls() {
   if (G.betting(run)) {
     const vals = [1, 5, 25, 100].filter(v => v === 1 || v <= G.purse(run) - G.perAnte(run)); held = vals.filter(v => v <= held).pop() || 1; lay();
     if (vals.length > 1) a.append(el('div.hold', vals.map(v => el('button.chipv', `<b>${v}</b>`, { 'data-v': v, role: 'radio', 'aria-checked': v === held, 'aria-label': `Bet ${chips(v)} a click`, onclick: e => { held = v; sound('chip', { n: v > 5 ? 5 : v }); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-checked', +x.dataset.v === v); if (e.detail) e.currentTarget.blur(); } })), { role: 'radiogroup', 'aria-label': 'Chips for each click' }));
-    a.append(q.clear = btn('Clear', clear, 'grey clear', { sound: 'tick' }), q.go = btn(f.h ? 'Next hand' : 'Deal', deal, 'go wide glow', { sub: dealText(1), sound: 'chip' })); q.clear.toggleAttribute('hidden', !clearable()); paintDeal(); return;
+    a.append(q.clear = btn('Clear', clear, 'grey clear', { sound: 'tick' }), q.go = btn(f.h && (UI.wide || vals.length < 4) ? 'Next hand' : 'Deal', deal, 'go wide glow', { sub: dealText(1), sound: 'chip' })); q.clear.toggleAttribute('hidden', !clearable()); paintDeal(); return;
   }
   if (h.choose) { chooser(); return; }
   const n = sel.size, canB = G.canBurn(run);
@@ -347,11 +364,11 @@ async function act(fn) {
   const ev = fn(); UI.saveRun(); await play(ev || []);
 }
 async function play(ev) {
-  busy = true; settled = false; UI.rush = 1; q.bets.classList.remove('open'); controls(); step = 0; combo = { id: 0, n: 0 };
-  for (const e of ev) { if (dead) return; try { if (EV[e.t]) await EV[e.t](e); } catch (err) { root.console.error('event', e.t, err); } if (e.t === 'settle' && !dead) { settled = true; lay(); q.bets.classList.toggle('open', betting()); } }
-  if (dead) return; busy = false; UI.rush = 1; UI.checkUnlocks(run);
-  if (f.over || run.phase !== 'table') { finish(); return; }
-  sync(); controls(); if (ev.some(e => e.t === 'settle')) news();
+  busy = true; settled = false; bite = null; UI.rush = 1; q.bets.classList.remove('open'); controls(); step = 0; combo = { id: 0, n: 0 };
+  for (const [i, e] of ev.entries()) { if (dead) return; rest = ev.slice(i + 1); try { if (EV[e.t]) await EV[e.t](e); } catch (err) { root.console.error('event', e.t, err); } if (e.t === 'settle' && !dead) { settled = true; lay(); q.bets.classList.toggle('open', betting()); await nextPic(); } }
+  if (dead) return; UI.rush = 1; UI.checkUnlocks(run);
+  if (f.over || run.phase !== 'table') { busy = false; finish(); return; }
+  sync(false, true); await nextPic(); if (dead) return; busy = false; preview(); controls(); if (ev.some(e => e.t === 'settle')) news();
 }
 /* bets that changed by themselves always say why */
 function news() {
@@ -392,8 +409,8 @@ const BFX = UI.BFX;
 /* a buff goes off. From the third in a row on the same card it turns into a combo */
 function buffFx(e, el0) {
   const c = e.buff && cards.get(e.card), b = c && BFX[e.buff]; if (!b) return; const p = at(el0); FX.burst(b[0], p.x, p.y, { n: b[2], up: b[3], w: p.w * 0.8, h: p.h * 0.8 }); if (b[1]) sound(b[1]); UI.kick(c.el, 'proc'); FX.pulse(0.12);
-  if (combo.id !== e.card) combo = { id: e.card, n: 0 }; const n = ++combo.n; if (n < 3) return;
-  FX.ring(p.x, p.y, RR.GLOW[e.buff], { r: 46 + n * 14 }); FX.shake(Math.min(0.5, 0.1 + n * 0.04)); FX.burst('star', p.x, p.y, { n: 6 + n * 3, v: 90 + n * 10 }); sound('sparkle'); UI.pop(p.x, p.top + p.h * 0.92, `${n} buffs!`, 'gold combo', 800);
+  if (combo.id !== e.card) combo = { id: e.card, n: 0, word: combo.word }; const n = ++combo.n; if (n < 3) return;
+  FX.ring(p.x, p.y, RR.GLOW[e.buff], { r: 46 + n * 14 }); FX.shake(Math.min(0.5, 0.1 + n * 0.04)); FX.burst('star', p.x, p.y, { n: 6 + n * 3, v: 90 + n * 10 }); sound('sparkle'); if (combo.word) combo.word.remove(); combo.word = UI.pop(p.x, p.top + p.h * 0.92, `${n} buffs!`, 'gold combo', 800); /* one word that counts up */
 }
 async function score(e, cell, html, cls, snd) {
   const s = source(e); buffFx(e, s);
@@ -426,7 +443,7 @@ const EV = {
   async peeked() { for (const c of inPlace('hole')) if (!c.up && !(f.h.hideHole && c.i === 1)) { turn(c, true); await wait(150); } await wait(120); preview(); },
   async side(e) {
     const c = q.circ[e.id]; if (!c) return; const p = at(c.el), pot = e.id === 'jackpot', big = pot || e.rate >= 20; c.el.classList.add('win'); sound(big ? 'jackpot' : 'side'); FX.burst('chip', p.x, p.y, { n: Math.min(40, 8 + e.win), up: 120, v: 90 }); FX.burst('star', p.x, p.y, { n: 12, v: 80 }); FX.ring(p.x, p.y, '#ffd23f'); FX.pulse(0.3); if (big) { FX.shake(0.4); banner(pot ? 'Jackpot' : e.name, 'gold', `${RR.SIDES[e.id].name} pays {h:${chips(e.win)}}`, 1700); }
-    popAt(c.el, `+${RR.fmt(e.win)}`, 'chips big', 1400); UI.pop(p.x, p.top - p.h * 0.75, pot ? `${e.rate} of the pot` : `${esc(e.name)}, ${RR.oddsText(e.rate)}`, 'plain', 1400); await wait(big ? 820 : 400); FX.fly('chip', p, at(q.stack), { n: Math.min(14, e.win), done: i => { if (i % 2 === 0) sound('chip', { n: i / 2 }); } }); await wait(340); view.stack = e.now; paintStack(); UI.kick(q.stack, 'gain'); put(e.id, 0); potLabel(); c.el.classList.remove('win');
+    paidWords.forEach(away); paidWords = [popAt(c.el, `+${RR.fmt(e.win)}`, 'chips big', 1400), UI.pop(p.x, p.top - p.h * 0.75, pot ? `${e.rate} of the pot` : `${esc(e.name)}, ${RR.oddsText(e.rate)}`, 'plain', 1400)]; await wait(big ? 820 : 400); FX.fly('chip', p, at(q.stack), { n: Math.min(14, e.win), done: i => { if (i % 2 === 0) sound('chip', { n: i / 2 }); } }); await wait(340); view.stack = e.now; paintStack(); UI.kick(q.stack, 'gain'); put(e.id, 0); potLabel(); c.el.classList.remove('win');
   },
   async sidelost(e) {
     const c = q.circ[e.id]; if (!c) return; const p = at(c.el), dog = e.back && charmWith('comp'); if (e.back) FX.fly('chip', p, at(q.stack), { n: Math.min(5, e.back) }); if (e.back < e.stake) FX.fly('chip', p, at(face.el), { n: Math.min(5, e.stake - e.back), d: 0.3 }); put(e.id, 0); UI.kick(c.el, 'lost'); sound(e.back ? 'chip' : 'drop');
@@ -483,7 +500,7 @@ const EV = {
     for (const k of main) { put(k, 0); if (gone.indexOf(k) >= 0) UI.kick(q.circ[k].el, 'lost'); } blindReady(0); await wait(e.won ? 420 : 340); view.stack = e.now; paintStack(); if (e.won || back.length) { sound('chips'); UI.kick(q.stack, 'gain'); } else UI.kick(q.stack, 'bump'); await wait(lose ? 420 : 320);
   },
   async heal(e) { face.set('happy', 16); setBank(e.bank); popAt(q.bank, '+' + RR.fmt(e.v), 'heal', 1100); sound('levelup'); await wait(480); },
-  async saved(e) { FX.slow(0.5); view.stack = e.now - e.v; paintNumbers(); sound('heart'); await wait(700); view.stack = e.now; paintNumbers(); const c = e.uid && charmEl(e.uid); if (c) UI.kick(c, 'jig'); sound('unlock'); banner('A chip and a chair', 'gold', `Back in it with {h:${e.now} chips}`, 1800); const p = at(q.stack); FX.burst('star', p.x, p.y, { n: 30, v: 120 }); FX.burst('chip', p.x, p.y, { n: 14, up: 120 }); await wait(1100); },
+  async saved(e) { view.stack = e.now - e.v; paintNumbers(); sound('heart'); await wait(480); view.stack = e.now; paintNumbers(); const c = e.uid && charmEl(e.uid); if (c) UI.kick(c, 'jig'); sound('unlock'); banner('A chip and a chair', 'gold', `Back in it with {h:${e.now} chips}`, 1800); const p = at(q.stack); FX.burst('star', p.x, p.y, { n: 30, v: 120 }); FX.burst('chip', p.x, p.y, { n: 14, up: 120 }); await wait(1100); },
   async raise(e) {
     const p = at(q.circ.play.el), n = e.v; view.stack = e.now; sound('raise', { n }); FX.shake(0.24 + Math.min(0.4, n * 0.05)); FX.pulse(0.35 + Math.min(0.5, n * 0.08)); A.heat = Math.min(1, 0.25 + n * 0.12);
     FX.fly('chip', at(q.stack), p, { n: Math.min(14, 2 + e.cost), d: 0.28, gap: 0.02 }); put('play', e.cost); paintStack(); UI.kick(q.circ.play.el, 'slam'); setChips(n * f.h.ante); UI.kick(q.rz.parentNode, 'slam'); FX.ring(p.x, p.y, '#ff8f3a', { r: 90 });
@@ -514,11 +531,11 @@ const EV = {
   pot: e => score(e, q.pot.parentNode, '+' + RR.fmt(e.v), 'pot', 'pot'), mult: e => score(e, q.mult.parentNode, '+' + RR.fmt(e.v), 'mult', 'mult'), x: e => score(e, q.mult.parentNode, '×' + RR.fmt(e.v), 'x', 'x'),
   async say(e) { const s = source(e); popAt(s, esc(e.text), 'plain'); await wait(beat() * 0.8); },
   async snuff(e) { const s = source(e), c = cards.get(e.card), p = at(s); sound('zap'); FX.fly('spark', p, at(face.el), { n: 8 }); popAt(s, 'Shine stolen', 'plain'); if (c) c.el.classList.add('dim'); await wait(360); },
-  async again(e) { const s = source(e), k = e.by != null && charmEl(e.by); if (k) UI.kick(k, 'jig'); combo.id = 0; popAt(s, 'Again!', 'gold', 700, 0.5); sound('boing'); FX.ring(at(s).x, at(s).y, '#b9a2f2', { r: 46 }); await wait(beat() * 0.55); },
+  async again(e) { const s = source(e), k = e.by != null && charmEl(e.by); if (k) UI.kick(k, 'jig'); if (combo.word) away(combo.word); combo.id = 0; popAt(s, 'Again!', 'gold', 700, 0.5); sound('boing'); FX.ring(at(s).x, at(s).y, '#b9a2f2', { r: 46 }); await wait(beat() * 0.55); },
   async money(e) {
     const v = e.v, inHand = e.card != null || e.uid; let s = e.src === 'ante' ? q.circ.ante.el : e.src === 'stake' ? q.bets : q.score; if (inHand) { s = source(e); buffFx(e, s); }
-    if (v < 0) { FX.fly('coin', at(q.purse), at(face.el), { n: Math.min(6, -v) }); sound('losechip'); popAt(q.purse, v + g('cheddar'), 'loss', 1100, 1); await wait(380); setMoney(e.now); return; }
-    popAt(s, `+${v}${g('cheddar')}`, 'money', 1000); FX.fly('coin', at(s), at(q.purse), { n: Math.min(10, v), done: i => { if (i < 5) sound('money', { n: 1 }); } }); if (inHand) step++; await wait(inHand ? beat() * 1.1 : 240); setMoney(e.now);
+    if (v < 0) { FX.fly('coin', at(q.purse), at(face.el), { n: Math.min(6, -v) }); sound('losechip'); popAt(q.purse, '−' + RR.fmt(-v) + g('cheddar'), 'loss', 1100, 1); await wait(380); setMoney(e.now); return; }
+    popAt(s, `+${RR.fmt(v)}${g('cheddar')}`, 'money', 1000); FX.fly('coin', at(s), at(q.purse), { n: Math.min(10, v), done: i => { if (i < 5) sound('money', { n: 1 }); } }); if (inHand) step++; await wait(inHand ? beat() * 1.1 : 240); setMoney(e.now);
   },
   async raisex(e) { const n = Math.min(14, e.v); setChips(e.v); UI.kick(q.rz.parentNode, 'slam'); sound('stamp', { n }); FX.shake(0.24 + Math.min(0.3, n * 0.03)); FX.pulse(0.4); const p = at(q.rz); FX.burst('spark', p.x, p.y, { n: 10 + n * 3, v: 90 }); popAt(q.rz, '×' + RR.fmt(e.v), 'raise', 900); heatUp(e.P, e.M, e.v); await wait(440); },
   /* a charm sweetens the Blind before it pays */
@@ -537,18 +554,17 @@ const EV = {
     FX.fly('spark', p, { x: t.x, y: t.y + t.h * 0.1 }, { n: 8 + Math.round(k * 12), max: 22, d: 0.26, gap: 0.012, w: 40 }); await wait(290);
     sound('hit', { k }); face.set('hurt', 10 + Math.round(k * 14)); UI.kick(face.el, 'ouch'); FX.shake(0.32 + k * 0.6); FX.pulse(0.3 + k * 0.8); FX.burst('chip', t.x, t.y, { n: 10 + Math.round(k * 34), up: 130, v: 110 + k * 90 }); FX.ring(t.x, t.y, '#fff6c9', { r: 60 + k * 90 }); UI.pop(t.x, t.top + t.h * 0.35, '-' + RR.fmt(e.v), 'dmg', 1300); setBank(e.bank);
     if (UI.meta.best.score > 0 && e.v > UI.meta.best.score && !run.record) { run.record = 1; UI.toast(`<b>New best hit</b><span>${RR.fmt(e.v)}, up from ${RR.fmt(UI.meta.best.score)}</span>`, UI.icon('trophy', '', 4), 'gold'); sound('unlock'); }
-    if (kill) FX.slow(0.7); else if (Math.random() < 0.5 || k > 0.4) say(pickOne(D.lose)); hot = kill ? 1 : 0; await wait(kill ? 700 : 620); hot = 0;
+    if (!kill) { if (Math.random() < 0.5 || k > 0.4) say(pickOne(D.lose)); hot = 0; await wait(620); return; }
+    /* that was the last one. A beat to see the number, then he goes, and your chips come home while the pieces still fly. Only the croc gets a last bite first, while the chips are on their way */
+    const meal = rest.find(x => x.t === 'eat'); hot = 1; hush(); A.hush(0.15); await wait(meal ? 160 : 400); if (!dead) { if (meal) bite = EV.eat(meal); else { blow(); await wait(320); } } hot = 0;
   },
-  async shatter(e) { const c = cards.get(e.id); if (!c) return; const r = c.el.getBoundingClientRect(); FX.shatter(c.px, r, { v: 40 }); FX.burst('shard', r.left + r.width / 2, r.top + r.height / 2, { n: 26, v: 130, up: 50 }); sound('glass'); FX.shake(0.25); popAt(c.el, 'Shattered', 'loss', 1200); drop(c); await wait(560); },
-  async eat(e) { const c = cards.get(e.id); if (!c) return; say('Mmm. ' + RR.RANK_NAMES[c.d.r] + ' of ' + RR.SUIT_NAMES[c.d.s] + '.'); const p = spot(face.el); c.el.style.zIndex = 90; c.tx = p.x; c.ty = p.y + 20; c.ts = 0.6; c.tr = 30; c.wake = 1; await wait(380); face.talk = 9; for (let i = 1; i < 4; i++) { sound('crunch'); c.fx = RR.bitePx(RR.cardPx(c.d, 0), i + 1); draw(c); await wait(150); } drop(c); await wait(260); },
+  async shatter(e) { const c = cards.get(e.id); if (!c) return; const r = c.el.getBoundingClientRect(); FX.shatter(c.px, r, { n: 8, v: 64, up: 26, g: 200, life: 0.8 }); FX.burst('shard', r.left + r.width / 2, r.top + r.height / 2, { n: 26, v: 130, up: 50 }); sound('glass'); FX.shake(0.25); popAt(c.el, 'Shattered', 'loss', 1200); drop(c); await wait(560); },
+  async eat(e) { if (bite) { const b = bite; bite = null; return b; } const c = cards.get(e.id); if (!c) return; say('Mmm. ' + RR.RANK_NAMES[c.d.r] + ' of ' + RR.SUIT_NAMES[c.d.s] + '.'); const p = spot(face.el); c.el.style.zIndex = 90; c.tx = p.x; c.ty = p.y + 20; c.ts = 0.6; c.tr = 30; c.wake = 1; await wait(380); face.talk = 9; for (let i = 1; i < 4; i++) { sound('crunch'); c.fx = RR.bitePx(RR.cardPx(c.d, 0), i + 1); draw(c); await wait(150); } drop(c); await wait(f.over === 'bust' ? 90 : 260); },
   async life(e) {
-    FX.slow(0.6); sound('hiss'); A.hush(0.2); face.set('hurt', 22); FX.hurt(0.5); FX.shake(0.7); const p = at(face.el); FX.shatter(face.px(), face.el.getBoundingClientRect(), { v: 26, up: 10, g: 20, life: 1.2 }); face.el.style.opacity = 0; await wait(900);
-    view.max = e.bank; view.bank = 0; face.el.style.opacity = 1; UI.kick(q.scene, 'enter'); FX.burst('hex', p.x, p.y, { n: 40, v: 130 }); sound('curse'); banner(['', 'Eighth life', 'Last life'][e.life], 'bad', e.text, 2300); UI.$('.rule', q.who).innerHTML = rich(e.text); UI.$('span', q.bank).textContent = bankName(); await wait(700); setBank(e.bank); view.stack = e.stack; view.burns = e.burns; paintNumbers(); popAt(q.stack, '+10 chips', 'chips', 1500); sound('chips'); A.hush(1); await wait(1200); say(e.life === 2 ? 'This is the good one. I\'ve been saving it.' : 'That tickled.', true);
+    if (!gone) blow(); await dust; if (dead) return; gone = false; const p = at(face.el);
+    view.max = e.bank; view.bank = 0; face.el.style.opacity = 1; face.set('happy', 16); UI.kick(face.el, 'enter'); FX.burst('hex', p.x, p.y, { n: 40, v: 130 }); sound('curse'); banner(['', 'Eighth life', 'Last life'][e.life], 'bad', e.text, 2300); UI.$('.rule', q.who).innerHTML = rich(e.text); UI.$('span', q.bank).textContent = bankName(); await wait(700); setBank(e.bank); view.stack = e.stack; view.burns = e.burns; paintNumbers(); popAt(q.stack, '+10 chips', 'chips', 1500); sound('chips'); A.hush(1); await wait(1200); say(e.life === 2 ? 'This is the good one. I\'ve been saving it.' : 'That tickled.', true);
   },
-  async bust() {
-    A.hush(0.15); FX.slow(0.5); say(D.bust); face.set('hurt', 40); sound('heart'); await wait(620); const r = face.el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; sound('boom'); sound('bust'); sound('shower'); FX.shatter(face.px(), r, { v: 52 }); face.el.style.opacity = 0; FX.shake(1); FX.pulse(1.3); FX.ring(x, y, '#ffffff', { r: 160, life: 0.7 }); FX.ring(x, y, '#ffd23f', { r: 240, life: 0.9, delay: 0.1 });
-    for (let i = 0; i < 4; i++) FX.burst('coin', root.innerWidth * (0.15 + i * 0.23), -10, { n: 16, v: 40, g: 120, life: 2.4, delay: i * 0.12, w: 80, up: -20 }); FX.burst('confetti', x, y, { n: 60, v: 190, up: 90, life: 1.6 }); banner('Busted', 'gold huge', f.overkill ? 'Overkill' : D.name + ' is out', 2600); await wait(1900); A.hush(1);
-  },
+  async bust() { if (!gone) blow(); await dust; A.hush(1); },
   async ruin() { A.play(null); sound('ruin'); FX.hurt(0.8); FX.theme('lose'); face.set('happy', 60); banner('Out of chips', 'bad huge', f.stack ? `{h:${chips(f.stack)}} left, and a hand takes {h:${G.perAnte(run)}}` : `${D.name} takes the table`, 2800); for (const c of cards.values()) { c.ty += 40 + Math.random() * 60; c.tr += (Math.random() - 0.5) * 60; c.wake = 1; c.el.classList.add('dim'); } await wait(2100); },
   /* tricks */
   async nope(e) { sound('nope'); note(e.text); },
@@ -561,7 +577,7 @@ const EV = {
   async misdeal() { banner('Misdeal', 'plain', 'Every chip comes back'); sweep(Array.from(cards.values())); sound('shuffle'); await wait(700); },
   async reboard(e) { sweep(e.old.map(id => cards.get(id)).filter(Boolean)); sound('shuffle'); await wait(320); for (let k = 0; k < e.ids.length; k++) { make(e.ids[k], 'board', k, false, spot(q.shoe)); sound('card'); await wait(70); } await wait(130); for (const id of e.ids) { turn(cards.get(id), true); await wait(110); } await wait(160); preview(); },
   async next(e) { for (let k = 0; k < e.ids.length; k++) { const c = make(e.ids[k], 'board', e.from + k, true, spot(q.tricks)); c.el.classList.add('preview'); sound('ghost'); await wait(170); } await wait(260); },
-  async shred(e) { const c = cards.get(e.old); if (c) { const r = c.el.getBoundingClientRect(); FX.shatter(c.px, r, { v: 18, up: 0, g: 60 }); drop(c); sound('rip'); } await wait(420); const n = make(e.now, 'hole', e.i, false, spot(q.shoe)); sound('card'); await wait(210); if (!e.hidden) turn(n, true); await wait(240); preview(); },
+  async shred(e) { const c = cards.get(e.old); if (c) { const r = c.el.getBoundingClientRect(); FX.shatter(c.px, r, { n: 8, v: 16, up: -4, g: 190, life: 0.62 }); drop(c); sound('rip'); } await wait(420); const n = make(e.now, 'hole', e.i, false, spot(q.shoe)); sound('card'); await wait(210); if (!e.hidden) turn(n, true); await wait(240); preview(); },
   async burns(e) { view.burns = e.now; paintNumbers(); UI.kick(q.burns, 'bump'); popAt(q.burns, '+' + e.v, 'gold'); sound('match'); await wait(320); },
   async redealer(e) { sweep(inPlace('dealer')); sound('card'); say(pickOne(['Huh? Where?', 'Made you look? Made me look.', 'What was that?'])); await wait(360); setSlots('dealer', e.ids.length + f.h.extra.length); measure(); for (let i = 0; i < e.ids.length; i++) { make(e.ids[i], 'dealer', i, false, spot(q.shoe)); sound('card'); await wait(100); } for (const id of e.seen) { turn(cards.get(id), true); await wait(110); } await wait(160); },
   async spiked() { face.set('happy', 18); say('Mm. Tastes like... table.'); sound('boing'); const p = at(face.el); FX.burst('heart', p.x, p.y, { n: 12, up: 60, g: -20 }); await wait(500); },
@@ -569,6 +585,13 @@ const EV = {
   async pennied() { sound('money', { n: 4 }); inPlace('hole').concat(inPlace('board')).forEach(c => UI.kick(c.el, 'proc')); await wait(420); },
   async skim(e) { const t = at(face.el); FX.fly('chip', at(q.bank), { x: t.x, y: root.innerHeight + 20 }, { n: 12 }); setBank(e.bank); UI.pop(t.x, t.top + t.h * 0.4, '-' + RR.fmt(e.v), 'dmg', 1200); sound('sell'); face.set('hurt', 9); await wait(560); }
 };
+/* the dealer falls apart. dust runs until there has been enough time to enjoy it. A cat with lives to spare only comes undone */
+function blow() {
+  const r = face.el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; gone = true; hush();
+  if (f.over !== 'bust') { sound('hiss'); FX.shatter(face.px(), r, { v: 42, up: 12, g: 40, life: 1.1 }); face.el.style.opacity = 0; FX.hurt(0.5); FX.shake(0.7); dust = wait(850); return; }
+  sound('boom'); sound('bust'); sound('shower'); FX.shatter(face.px(), r, { v: 74, life: 1.05 }); face.el.style.opacity = 0; FX.shake(1); FX.pulse(1.1); FX.ring(x, y, '#ffffff', { r: r.width * 0.75, life: 0.5 }); FX.ring(x, y, '#ffd23f', { r: r.width * 1.1, life: 0.65, delay: 0.07 });
+  FX.burst('coin', x, y, { n: 34, v: 150, up: 190, g: 330, life: 1.7, w: r.width * 0.4 }); FX.burst('confetti', x, y, { n: 50, v: 210, up: 110, g: 90, life: 1.5, w: r.width * 0.3 }); banner('Busted', 'gold huge', f.overkill ? 'Overkill' : D.name + ' is out', 9000); dust = wait(1200);
+}
 const short = () => D.name.replace(/^The /, '');
 const sheetClear = () => { q.pot.textContent = q.mult.textContent = q.total.textContent = '–'; setChips(0); blindReady(0); q.lvl.textContent = ''; };
 const dugIndex = id => Math.max(0, f.h.extra.indexOf(id));

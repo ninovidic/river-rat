@@ -44,12 +44,20 @@ UI.scaleFor = (px, rems) => Math.max(1, Math.min(8, Math.ceil(rems * UI.rem() * 
 UI.sprite = (px, rems, cls) => { const c = el('canvas.' + (cls || 'spr'), null, { 'aria-hidden': 'true' }); paint(c, px, UI.scaleFor(px, rems)); c.style.width = rems + 'rem'; return c; };
 UI.icon = (id, kind, rems) => UI.sprite(RR.icon(id, kind), rems || 4.4, 'spr');
 
-/* things that animate at ten frames a second while they are on the page */
-const live = new Set(); let tick = 0, acc = 0, made = 0;
-UI.live = o => { o.miss = 0; live.add(o); return o; };
-FX.each(dt => { acc += dt; if (acc < 0.1) return; acc = 0; tick++; made = 0; if (tipFor && !tipFor.isConnected) UI.untip(); for (const o of live) { if (o.el && !o.el.isConnected) { if (o.seen || ++o.miss > 20) live.delete(o); continue; } o.seen = true; if (!FX.calm || o.always) o.draw(tick); } });
-/* new frames of buffed cards take a moment to draw, so only a few are made each tick. The rest wait with the picture they have */
-UI.frameReady = (c, n) => RR.cardMade(c, n) || made++ < 6;
+/* things that animate at ten pictures a second while they are on the page. They take turns, a sixth of them in every frame, so no frame has to redraw them all */
+const live = new Set(), clock = () => root.performance.now(); let beat = 0, turns = 0, began = 0;
+UI.live = o => { o.miss = 0; o.turn = turns++ % 6 / 6; o.n = Math.floor(beat * 10 + o.turn); live.add(o); return o; };
+FX.each(dt => {
+  beat += dt; began = clock(); if (tipFor && !tipFor.isConnected) UI.untip();
+  for (const o of live) { const n = Math.floor(beat * 10 + o.turn); if (n === o.n) continue; o.n = n; if (o.el && !o.el.isConnected) { if (o.seen || ++o.miss > 20) live.delete(o); continue; } o.seen = true; if (!FX.calm || o.always) o.draw(n); }
+});
+/* new pictures of buffed cards take a moment to draw, so a frame makes only what fits in three milliseconds. The rest wait with the picture they have */
+UI.frameReady = (c, n) => RR.cardMade(c, n) || clock() - began < 3;
+/* small jobs for quiet moments: pictures that will be needed soon */
+const jobs = []; let atWork = false;
+const later = () => { if (root.requestIdleCallback) root.requestIdleCallback(work, { timeout: 1200 }); else root.setTimeout(work, 30); };
+const work = d => { const t0 = clock(); do { try { jobs.shift()(); } catch (e) { root.console.error(e); } } while (jobs.length && clock() - t0 < 4 && (!d || d.timeRemaining() > 4)); if (jobs.length) later(); else atWork = false; };
+UI.soon = f => { jobs.push(f); if (!atWork) { atWork = true; later(); } };
 /* the fire around a card with two buffs or more. A picture of its own behind the card, so the card keeps its place and size */
 UI.flames = (cv, c, n, k) => { const px = c && RR.auraPx(c, n); if (px) paint(cv, px, k); cv.hidden = !px; };
 /* an empty card. show(card, frame) draws one on it */
@@ -60,7 +68,7 @@ UI.cardBox = (rems, bare) => {
 /* a card picture for offers, lists and the deck view. bare: without its fire, where many cards lie close together */
 UI.card = (c, rems, down, bare) => {
   const b = UI.cardBox(rems || 6.4, bare); b.el.setAttribute('role', 'img'); b.el.setAttribute('aria-label', down ? 'Face-down card' : UI.cardLabel(c)); if (down) { b.px(RR.backPx(UI.felt())); return b.el; }
-  const o = c.b ? Math.floor(Math.random() * 24) : 0; b.show(c, o); if (c.b) UI.live({ el: b.el, draw: t => { if (UI.frameReady(c, t + o)) b.show(c, t + o); } });
+  let o = c.b ? Math.floor(Math.random() * 24) : 0; if (o && !RR.cardMade(c, o) && RR.cardMade(c, 0)) o = 0; b.show(c, o); if (c.b) UI.live({ el: b.el, draw: t => { if (UI.frameReady(c, t + o)) b.show(c, t + o); } });
   return b.el;
 };
 UI.cardLabel = c => RR.RANK_NAMES[c.r] + ' of ' + RR.SUIT_NAMES[c.s] + RR.buffsOn(c).map(b => ', ' + RR.BUFFS[b].name + (c.b[b] > 1 ? ' level ' + c.b[b] : '')).join('');
@@ -84,12 +92,14 @@ UI.face = (id, rems) => {
 };
 
 /* ---------- time ---------- */
-UI.rush = 1;
-UI.wait = ms => new Promise(ok => root.setTimeout(ok, ms / (UI.meta.speed * UI.rush)));
+/* rush: how much faster everything runs while you hurry it. A wait that has already begun hurries up too */
+let rush = 1; const naps = new Set(), nap = n => { n.at = clock(); n.id = root.setTimeout(() => { naps.delete(n); n.ok(); }, Math.max(0, n.left) / (UI.meta.speed * rush)); };
+UI.wait = ms => new Promise(ok => { const n = { left: ms, ok }; naps.add(n); nap(n); });
+Object.defineProperty(UI, 'rush', { get: () => rush, set: v => { if (v === rush) return; const t = clock(); for (const n of naps) { root.clearTimeout(n.id); n.left -= (t - n.at) * UI.meta.speed * rush; } rush = v; for (const n of naps) nap(n); } });
 UI.sound = (n, o) => A.hit(n, o);
 UI.at = e => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, left: r.left, top: r.top }; };
-/* restarts a css animation class */
-UI.kick = (e, cls) => { if (!e) return; if (e._kick) e.classList.remove(e._kick); e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); e._kick = cls; };
+/* restarts a css animation class. Asking which animations run ends the old one, and the page doesn't have to be measured for it */
+UI.kick = (e, cls) => { if (!e) return; if (e._kick || e.classList.contains(cls)) { if (e._kick) e.classList.remove(e._kick); e.classList.remove(cls); void (e.getAnimations ? e.getAnimations({ subtree: true }) : e.offsetWidth); } e.classList.add(cls); e._kick = cls; };
 
 /* ---------- buttons ---------- */
 /* btn('Deal', fn, 'go big', {sub:'text', key:'Space'}) */
@@ -170,7 +180,12 @@ UI.toast = (html, icon, cls) => {
   box.append(t); root.setTimeout(() => t.classList.add('bye'), 3600); root.setTimeout(() => t.remove(), 4000);
 };
 /* rising text at a point of the page */
-UI.pop = (x, y, html, cls, ms) => { const p = el('div.pop' + (cls ? '.' + cls : ''), html, { 'aria-hidden': 'true' }); /* whole word on the screen, also at the edges */ UI.$('#pops').append(p); const half = p.offsetWidth / 2 + 4, v = UI.view(); p.style.left = Math.max(v.l + half, Math.min(v.r - half, x)) + 'px'; p.style.top = Math.max(UI.rem() * 6.2, y) + 'px'; root.setTimeout(() => p.remove(), (ms || 900) / Math.min(2.2, UI.meta.speed)); p.style.animationDuration = (ms || 900) / Math.min(2.2, UI.meta.speed) + 'ms'; return p; };
+UI.pop = (x, y, html, cls, ms) => {
+  const p = el('div.pop' + (cls ? '.' + cls : ''), html, { 'aria-hidden': 'true' }), v = UI.view(), guess = p.textContent.length * UI.rem() * 1.6 + 30; UI.$('#pops').append(p);
+  /* whole word on the screen, also at the edges and while it still springs (1.3 times as big). Only there does it need measuring */
+  if (x - guess < v.l || x + guess > v.r) { const half = Math.min((v.r - v.l) / 2, p.offsetWidth * 0.65 + 4); x = Math.max(v.l + half, Math.min(v.r - half, x)); }
+  p.style.left = x + 'px'; p.style.top = Math.max(UI.rem() * 6.2, y) + 'px'; root.setTimeout(() => p.remove(), (ms || 900) / Math.min(2.2, UI.meta.speed)); p.style.animationDuration = (ms || 900) / Math.min(2.2, UI.meta.speed) + 'ms'; return p;
+};
 
 /* ---------- saved data ---------- */
 const KEY = 'riverrat.', mem = {}, lost = {};
@@ -232,7 +247,7 @@ UI.keys = null;
 UI.go = (name, build, o) => {
   UI.untip(); UI.closeAll(); UI.$$('.opening').forEach(e => e.remove()); const app = UI.$('#app'); /* an open pack waits in the saved run */
   if (UI.leave) { UI.leave(); UI.leave = null; }
-  const swap = () => { UI.moving = false; UI.$('#pops').textContent = ''; app.textContent = ''; app.className = 's-' + name; UI.screen = name; UI.keys = null; app.scrollTop = 0; UI.layout(); build(app); UI.fit(); };
+  const swap = () => { UI.moving = false; UI.rush = 1; UI.$('#pops').textContent = ''; app.textContent = ''; app.className = 's-' + name; UI.screen = name; UI.keys = null; app.scrollTop = 0; UI.layout(); build(app); UI.fit(); };
   if (o && o.quick) { swap(); return Promise.resolve(); }
   UI.moving = true; UI.keys = null; UI.sound('wipe'); return FX.wipe(swap);
 };

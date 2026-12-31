@@ -192,22 +192,23 @@ const FX = {
   cursed: (p, t, l, solo) => { if (!solo) return; const o = t < 0.88, s = new Px(CW, CH); if (o) { s.text(32, 6, ['..###..', '.#####.', '#######', '.#####.', '..###..'], '#ffe066'); const k = Math.round(Math.sin(t * TAU) * 1.2); s.rect(35 + k, 7, 1, 3, INK); } else s.rect(32, 8, 7, 1, '#ffe066'); s.outline('#1a0d2e'); clipBlit(p, s, 0, 0); }
 };
 
-const cache = new Map(), keep = (key, make) => { let p = cache.get(key); if (p) return p; if (cache.size > 2600) cache.clear(); p = make(); cache.set(key, p); return p; };
+const cache = new Map(), keep = (key, make) => { let p = cache.get(key); if (p) return p; if (cache.size > 2600) for (const k of cache.keys()) { cache.delete(k); if (cache.size < 2400) break; } p = make(); cache.set(key, p); return p; };
 const mark = c => { let s = ''; if (c.b) for (const id of RR.buffsOn(c)) s += id[0] + id[1] + c.b[id]; return s; };
 /* how many pictures a card has: plain ones stand still, foil needs twice the time to go round */
 const frames = c => { let n = 0; for (const id in c.b) if (++n > 1) break; return n > 1 ? RR.CARD_FRAMES * 2 : n ? RR.CARD_FRAMES : 1; };
+const auraKey = (on, n) => 'aura|' + on.join() + '|' + (n || 0) % RR.CARD_FRAMES;
 const cardKey = (c, f) => c.r + '|' + c.s + '|' + mark(c) + '|' + (c.x ? 1 : 0) + '|' + f;
 /* the card's picture for frame n */
 RR.cardPx = (c, n) => { const F = frames(c), f = (n || 0) % F; return keep(cardKey(c, f), () => draw(c, f % RR.CARD_FRAMES / RR.CARD_FRAMES, f / F)); };
 /* has frame n been drawn already? A new one takes a few milliseconds, so a screen full of cards makes only some at a time */
-RR.cardMade = (c, n) => cache.has(cardKey(c, (n || 0) % frames(c)));
+RR.cardMade = (c, n) => { const F = frames(c); return cache.has(cardKey(c, (n || 0) % F)) && (F <= RR.CARD_FRAMES || cache.has(auraKey(RR.buffsOn(c), n))); };
 
 /* the fire around a card with two buffs or more, in all their colours. It reaches AURA pixels past the card on every side */
 const AU = RR.AURA = 10, AW = CW + AU * 2, AH = CH + AU * 2;
 const smooth = (x, y, per) => { const X = Math.floor(x), Y = Math.floor(y), u = x - X, v = y - Y, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), h = (i, j) => hash(i, ((j % per) + per) % per); return (h(X, Y) * (1 - a) + h(X + 1, Y) * a) * (1 - b) + (h(X, Y + 1) * (1 - a) + h(X + 1, Y + 1) * a) * b; };
 RR.auraPx = (c, n) => {
   const on = RR.buffsOn(c), m = on.length; if (m < 2) return null; const f = (n || 0) % RR.CARD_FRAMES;
-  return keep('aura|' + on.join() + '|' + f, () => {
+  return keep(auraKey(on, f), () => {
     const p = new Px(AW, AH), t = f / RR.CARD_FRAMES, reach = [0, 0, 5, 7.5, 9.5][Math.min(4, m)], tone = on.map(id => { const g = col(GLOW[id]); return [mix(g, cInk, 0.45), g, mix(g, cWhite, 0.55)]; });
     for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) {
       const cx = x - AU, cy = y - AU, dx = Math.max(-cx, 0, cx - CW + 1), dy = Math.max(-cy, 0, cy - CH + 1); if (!dx && !dy && cx > 2 && cx < CW - 3 && cy > 2 && cy < CH - 3) continue;

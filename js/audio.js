@@ -4,7 +4,7 @@
 'use strict';
 const RR = root.RR;
 const A = RR.Audio = { on: false, sfx: 0.8, music: 0.5, heat: 0 };
-let ac, master, fxBus, muBus, verb, noiseBuf, lastAt = {};
+let ac, master, fxBus, muBus, verb, noiseBuf, clays = [], live = false, lastAt = {};
 
 A.start = function (ctx) {
   if (ac && !ctx) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return; }
@@ -24,7 +24,7 @@ A.start = function (ctx) {
   for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < len; i++) { const x = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); lp += (x - lp) * 0.32; d[i] = lp; } }
   verb.buffer = ir; const wet = ac.createGain(); wet.gain.value = 0.55; verb.connect(wet); wet.connect(master);
   noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const n = noiseBuf.getChannelData(0); for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
-  A.on = true;
+  clays = Array.from({ length: 8 }, clayBuffer); line = []; live = !ctx; A.on = true;
   if (!ctx) { ac.resume && ac.resume().catch(() => {}); if (A.want) A.play(A.want); }
 };
 A.volume = function (sfx, music) {
@@ -37,9 +37,23 @@ A.volume = function (sfx, music) {
 const now = () => ac.currentTime;
 function env(g, t, a, peak, d, hold) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); if (hold) g.gain.setValueAtTime(peak, t + a + hold); g.gain.exponentialRampToValueAtTime(0.0001, t + a + (hold || 0) + d); }
 function out(node, o, bus) { let n = node; if (o.pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = o.pan; n.connect(p); n = p; } n.connect(bus || fxBus); if (o.wet) { const s = ac.createGain(); s.gain.value = o.wet; n.connect(s); s.connect(verb); } }
+/* Building a sound takes the page a moment, so only what starts right now is built at once. The rest waits in line and is built in small
+   portions shortly before it is due: a shower of coins or a bar of music never holds up a frame. */
+let line = [], waiting = false;
+const clock = () => root.performance.now();
+function build(o, make) {
+  const t = (o.t || now()) + (o.at || 0); if (!live || t < now() + 0.03) { make(o, t); return; }
+  let i = line.length; while (i && line[i - 1][0] > t) i--; line.splice(i, 0, [t, make, o]); if (!waiting) { waiting = true; root.setTimeout(work, 8); }
+}
+function work() {
+  const t0 = clock(), soon = now() + 0.04; waiting = false;
+  while (line.length && (line[0][0] < soon || clock() - t0 < 1.5)) { const [t, make, o] = line.shift(); try { make(o, t); } catch (e) { /* a missed sound is no reason to stop the game */ } }
+  if (line.length) { waiting = true; root.setTimeout(work, 10); }
+}
 /* a pitched note: f to f2 over d seconds */
-function tone(o) {
-  const t = (o.t || now()) + (o.at || 0), os = ac.createOscillator(), g = ac.createGain();
+const tone = o => build(o, toneAt), hiss = o => build(o, hissAt), bell = o => build(o, bellAt);
+function toneAt(o, t) {
+  const os = ac.createOscillator(), g = ac.createGain();
   os.type = o.type || 'sine'; os.frequency.setValueAtTime(o.f, t); if (o.f2) os.frequency.exponentialRampToValueAtTime(Math.max(20, o.f2), t + (o.slide || o.d));
   if (o.detune) os.detune.value = o.detune;
   if (o.vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = o.vib[0]; lg.gain.value = o.vib[1]; l.connect(lg); lg.connect(os.frequency); l.start(t); l.stop(t + o.d + 0.3 + (o.hold || 0)); }
@@ -48,22 +62,30 @@ function tone(o) {
   out(g, o, o.bus); os.start(t); os.stop(t + (o.a || 0.003) + (o.hold || 0) + o.d + 0.05);
 }
 /* a filtered burst of noise */
-function hiss(o) {
-  const t = (o.t || now()) + (o.at || 0), s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+function hissAt(o, t) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = noiseBuf; s.loop = true; f.type = o.type || 'bandpass'; f.Q.value = o.q == null ? 1 : o.q; f.frequency.setValueAtTime(o.f, t); if (o.f2) f.frequency.exponentialRampToValueAtTime(o.f2, t + (o.slide || o.d));
   env(g, t, o.a || 0.002, o.g == null ? 0.2 : o.g, o.d, o.hold); s.connect(f); f.connect(g); out(g, o, o.bus);
   s.start(t, Math.random() * 1.5); s.stop(t + (o.a || 0.002) + (o.hold || 0) + o.d + 0.05);
 }
 /* a bell or vibraphone bar */
-function bell(o) {
-  const t = (o.t || now()) + (o.at || 0), c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
+function bellAt(o, t) {
+  const c = ac.createOscillator(), m = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain();
   c.frequency.value = o.f; m.frequency.value = o.f * (o.ratio || 3.99); mg.gain.setValueAtTime(o.f * (o.idx || 0.9), t); mg.gain.exponentialRampToValueAtTime(1, t + (o.md || 0.12));
   m.connect(mg); mg.connect(c.frequency); env(g, t, 0.002, o.g == null ? 0.14 : o.g, o.d || 0.5);
   if (o.trem) { const l = ac.createOscillator(), lg = ac.createGain(), tg = ac.createGain(); l.frequency.value = o.trem; lg.gain.value = 0.28; tg.gain.value = 0.72; l.connect(lg); lg.connect(tg.gain); c.connect(g); g.connect(tg); out(tg, o, o.bus); l.start(t); l.stop(t + (o.d || 0.5) + 0.1); }
   else { c.connect(g); out(g, o, o.bus); }
   c.start(t); m.start(t); c.stop(t + (o.d || 0.5) + 0.1); m.stop(t + (o.d || 0.5) + 0.1);
 }
-const clay = (at, g, k) => { k = k || 1; for (const [f, a] of [[2650, 1], [4180, 0.6], [6300, 0.35]]) tone({ f: f * k * (0.97 + Math.random() * 0.06), d: 0.045, g: g * a, at }); hiss({ f: 5200 * k, q: 0.8, d: 0.02, g: g * 1.2, at }); };
+/* one clay chip on another: three short notes and a click. They come by the dozen, so a few are drawn up beforehand and only played */
+function clayBuffer() {
+  const R = ac.sampleRate, n = Math.ceil(R * 0.052), b = ac.createBuffer(1, n, R), d = b.getChannelData(0), fade = (t, a, len) => t < a ? t / a : Math.pow(0.0015, (t - a) / len);
+  for (const [f, a] of [[2650, 1], [4180, 0.6], [6300, 0.35]]) { const w = 2 * Math.PI * f * (0.97 + Math.random() * 0.06) / R; for (let i = 0; i < n; i++) { const t = i / R; if (t < 0.048) d[i] += Math.sin(w * i) * a * fade(t, 0.003, 0.045); } }
+  const w = 2 * Math.PI * 5200 / R, q = Math.sin(w) / 1.6, c = -2 * Math.cos(w); let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < R * 0.022; i++) { const x = Math.random() * 2 - 1, y = (q * x - q * x2 - c * y1 - (1 - q) * y2) / (1 + q); x2 = x1; x1 = x; y2 = y1; y1 = y; d[i] += y * 1.2 * fade(i / R, 0.002, 0.02); }
+  return b;
+}
+function clayAt(o, t) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = clays[Math.random() * clays.length | 0]; s.playbackRate.value = o.k; g.gain.value = o.g * Math.sqrt(o.k); s.connect(g); g.connect(fxBus); s.start(t); }
+const clay = (at, g, k) => build({ at, g, k: k || 1 }, clayAt);
 const midi = m => 440 * Math.pow(2, (m - 69) / 12);
 /* score notes climb a pentatonic ladder */
 const LADDER = [0, 2, 4, 7, 9]; const step = n => { n = Math.max(0, n); const cap = Math.min(n, 21); return 60 + 12 * Math.floor(cap / 5) + LADDER[cap % 5]; };

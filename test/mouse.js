@@ -1,4 +1,4 @@
-/* The game under a real mouse. node test/mouse.js [hover|click|talk|bar|popups|text|rows|steady|offers|all] [WxH ... frame]
+/* The game under a real mouse. node test/mouse.js [hover|click|talk|bar|popups|text|rows|steady|offers|words|all] [WxH ... frame]
    hover  rests the pointer in the middle and on both sides of every edge of everything on every screen: nothing may open and close by itself. SCREENS=bets,shop limits it
    click  puts chips on the circles from all over them, in every state of the table, and checks what the limits are
    talk   a click on the dealer or on the speech bubble closes it at once, and does nothing else
@@ -7,7 +7,8 @@
    text   every dealer's rule is readable without hovering, and the Rules button works on every screen
    rows   charms and tricks fit their line, however many there are
    steady nothing on the table moves while you change your bets, and the Deal button's words stay inside it
-   offers cards to choose from, drawn from hundreds of real decks: the whole screen fits, and no picture covers the words */
+   offers cards to choose from, drawn from hundreds of real decks: the whole screen fits, and no picture covers the words
+   words  the words that fly up while a hand is scored can be read, and none lies on another one, also with "less motion" */
 const { chromium } = require('playwright'), path = require('path'), fs = require('fs'), os = require('os'), url = process.env.PAGE || 'file://' + path.resolve(__dirname, '../index.html');
 const part = process.argv[2] || 'all', frame = process.argv.length < 4 || process.argv.includes('frame'), asked = process.argv.slice(3).filter(x => x !== 'frame'); let fails = 0;
 const ok = (what, v, extra) => { if (!v) fails++; console.log((v ? 'ok    ' : 'FAIL  ') + what + (v || extra === undefined ? '' : '  -> ' + JSON.stringify(extra).slice(0, 1500))); return v; };
@@ -106,7 +107,7 @@ async function talk(b) {
 async function bar(b) {
   await share(4, sizes(['320x568', '360x640', '390x700', '430x932', '720x800', '820x1180', '667x375', '844x390', '1000x640', '1024x768', '1280x720', '1366x620', '1920x1080']), async ([W, H]) => {
     const p = await page(b, W, H), bad = new Set(); let n = 0;
-    for (const [floor, seat, money] of [[0, 0, 0], [1, 1, 34], [4, 2, 134], [11, 1, 1250], [30, 2, 9999]]) for (const s of ['table', 'shop', 'tables', 'draft']) { n++;
+    for (const [floor, seat, money] of [[0, 0, 0], [1, 1, 34], [4, 2, 134], [11, 1, 1250], [30, 2, 99999], [4, 1, 8888888], [30, 2, 8.88e38]]) for (const s of ['table', 'shop', 'tables', 'draft']) { n++;
       await p.evaluate(js => (0, eval)(js), `(()=>{UI.closeAll();const R=boot({},R=>{R.floor=${floor};R.table=${seat};R.tables=${floor * 3 + seat};});R.cheddar=${money};` + { table: `UI.table.open(sit(R,'octopus'),{quick:true})`, shop: 'RR.G.openShop(R);S.shop(R)', tables: 'RR.G.rollTables(R);S.tables(R)', draft: `RR.G.rollDraft(R,'fancy');S.pick(R)` }[s] + '})()'); await p.waitForTimeout(60); await still(p);
       for (const m of await p.evaluate(() => { const q = e => e.getBoundingClientRect(), out = [], bar = document.querySelector('.top'), kids = [...bar.children].filter(e => getComputedStyle(e).position !== 'absolute'), home = q(document.body.dataset.mode === 'wide' && bar.closest('.sidebar') || document.querySelector('#app'));
         const words = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
@@ -217,4 +218,24 @@ async function offers(b) {
     ok(`${W}x${H}: ${r.n} real choices fit the screen`, !r.bad.length, r.bad); await p.context().close(); });
 }
 
-(async () => { const b = await chromium.launch(), t0 = Date.now(), parts = { hover, click, talk, bar, popups, text, rows, steady, offers }; if (part !== 'all' && !parts[part]) { console.log('hover, click, talk, bar, popups, text, rows, steady, offers or all'); process.exit(1); } for (const k of Object.keys(parts)) if (part === 'all' || part === k) await parts[k](b); await b.close(); console.log(`${fails ? fails + ' FAILED' : 'all good'}, ${Math.round((Date.now() - t0) / 1000)} s`); process.exit(fails ? 1 : 0); })();
+/* ---------- words that fly up ---------- */
+async function flying(b) {
+  const jobs = []; for (const [W, H] of sizes(['390x700', '1280x720'])) for (const calm of [false, true]) jobs.push([W, H, calm]);
+  await share(4, jobs, async ([W, H, calm]) => {
+    const p = await page(b, W, H), r = await p.evaluate(async calm => {
+      UI.meta.calm = calm; UI.applySettings(); const R = rich(); sit(R, 'fish'); const f = R.fight, D = UI.table.do, nap = ms => new Promise(k => setTimeout(k, ms)), done = async () => { await nap(60); while (UI.table.state().busy) await nap(30); };
+      f.bank = f.bankMax = 9e9; f.stack = 9000; RR.G.bet(R, 'ante', 5); RR.SIDE_IDS.forEach(k => RR.G.bet(R, k, 3)); UI.table.open(R); await nap(900); await done();
+      const seen = new Map(), close = {}, bad = new Set(); let on = true;
+      const look = () => {
+        const l = [...document.querySelectorAll('.pop, .showtrick')].filter(e => !e.classList.contains('bye')).map(e => ({ e, t: e.textContent, o: +getComputedStyle(e).opacity, q: e.getBoundingClientRect() }));
+        for (const x of l) { const k = seen.get(x.e) || { t: x.t, all: 0, read: 0 }; k.all++; if (x.o > 0.9 && x.q.height > 8) k.read++; seen.set(x.e, k); }
+        for (const a of l) for (const c of l) if (a !== c) { const w = Math.min(a.q.right, c.q.right) - Math.max(a.q.left, c.q.left), h = Math.min(a.q.bottom, c.q.bottom) - Math.max(a.q.top, c.q.top); if (w > 0 && h > 0 && w * h > 0.45 * a.q.width * a.q.height) { const k = a.t + ' under ' + c.t; close[k] = (close[k] || 0) + 1; if (close[k] === 14) bad.add(k); } }
+        if (on) requestAnimationFrame(look);
+      }; requestAnimationFrame(look);
+      D.useTrick(1); await done(); for (let i = 0; i < 2; i++) { D.deal(); await done(); D.raise(); await done(); } await nap(500); on = false;
+      for (const k of seen.values()) if (k.all > 12 && k.read < k.all * 0.6) bad.add(`"${k.t}" can be read only ${k.read} of ${k.all} pictures long`); return { n: seen.size, bad: [...bad] };
+    }, calm);
+    ok(`${W}x${H}${calm ? ', less motion' : ''}: ${r.n} flying words can all be read`, r.n > 12 && !r.bad.length, r.bad); await p.context().close(); });
+}
+
+(async () => { const b = await chromium.launch(), t0 = Date.now(), parts = { hover, click, talk, bar, popups, text, rows, steady, offers, words: flying }; if (part !== 'all' && !parts[part]) { console.log('hover, click, talk, bar, popups, text, rows, steady, offers, words or all'); process.exit(1); } for (const k of Object.keys(parts)) if (part === 'all' || part === k) await parts[k](b); await b.close(); console.log(`${fails ? fails + ' FAILED' : 'all good'}, ${Math.round((Date.now() - t0) / 1000)} s`); process.exit(fails ? 1 : 0); })();

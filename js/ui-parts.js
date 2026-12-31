@@ -18,12 +18,12 @@ UI.where = run => {
   return `${run.floor > 4 ? 'Endless ' + (run.floor + 1) : 'Floor ' + (run.floor + 1)} · ${boss ? 'Boss' : 'Table ' + (run.table + 1)}`;
 };
 UI.topbar = run => {
-  const num = el('b', String(run.cheddar)), purse = el('div.purse', [el('i.g.g-cheddar'), num], { role: 'img', 'aria-label': run.cheddar + ' cheddar' });
+  const num = el('b'), purse = el('div.purse', [el('i.g.g-cheddar'), num], { role: 'img' }), show = v => { const x = RR.short(v); num.textContent = x; purse.dataset.n = x.length; purse.setAttribute('aria-label', RR.fmt(v) + ' cheddar'); };
   const [floor, seat] = UI.where(run).split(' · '), tool = (id, name, aria, fn) => el('button.tool', g(id) + `<span>${name}</span>`, { 'aria-label': aria, onclick: () => { sound('press'); fn(run); } });
   const perks = tool('star', 'Perks', 'Your perks', UI.perks), t = el('header.top', [purse, el('div.where', `<span>${floor}</span>` + (seat ? `<i> · </i><span>${seat}</span>` : ''), { 'data-long': floor.length > 8 ? 1 : null }),
     tool('rules', 'Rules', 'Payouts and rules', UI.rules), tool('sheet', 'Hands', 'Hands and deck', UI.runInfo), perks, tool('menu', 'Menu', 'Menu', UI.gameMenu)]);
   let shown = run.cheddar; t.purse = purse; t.perks = perks;
-  purse.dataset.n = String(shown).length; t.set = (v, anim) => { if (v === shown) return; if (anim) UI.kick(purse, v > shown ? 'gain' : 'drain'); shown = v; num.textContent = v; purse.dataset.n = String(v).length; purse.setAttribute('aria-label', v + ' cheddar'); };
+  show(shown); t.set = (v, anim) => { if (v === shown) return; if (anim) UI.kick(purse, v > shown ? 'gain' : 'drain'); shown = v; show(v); };
   return t;
 };
 
@@ -238,9 +238,35 @@ const ranksTab = run => {
   const rows = []; for (let c = 12; c >= 0; c--) { if (rare(run, c)) continue; const [P, M] = run ? G.payFor(run, c) : RR.PAY[c].base, S = RR.PAY[c].step; rows.push(el('div.rank', [el('div.mini', EXAMPLE[c].map(([r, s]) => UI.card({ r, s, b: null }, UI.wide && !UI.side ? 4.8 : 3.7))), el('div', `<b>${RR.HANDS[c]}</b><span><i class="tp">${RR.fmt(P)}</i> × <i class="tm">${RR.fmt(M)}</i></span><small>+${S[0]} and +${S[1]} a level</small>`)])); }
   return [el('p.lead', rich('Best hand first, with its {p:Pot} × {m:Mult}. The dealer needs a better one to beat you.')), el('div.ranks', rows, { style: `--rows:${Math.ceil(rows.length / 2)}` })];
 };
+/* every way to get cheddar, with this run's numbers. test/cheddar.js reads this list and plays each line of it to see that it pays exactly that */
+const PAYERS = [['diamond'], ['hook'], ['tips'], ['shades'], ['wheel'], ['seven'], ['juice'], ['incinerator'], ['piggy'], ['bigcheese', 't'], ['bounty', 'p'], ['savings', 'p']];
+const cheddarWays = run => {
+  const T = RR.TUNE, m = run ? G.mods(run) : { interestCap: 0, interestX: 0 }, up = run && run.floor > 0 ? T.upstairs : 0, x = 1 + m.interestX, D = RR.DEALERS, B = RR.BUFFS;
+  const list = (h, p, rows) => el('section.how', [el('h3', h), p ? el('p', rich(p)) : null, el('table.pays.ways', rows.map(([id, name, text, v]) => `<tr data-way="${id}"><td><b>${name}</b>${text ? ' ' + rich(text) : ''}</td><td>${typeof v === 'number' ? rich(`{c:${v}}`) : rich(v)}</td></tr>`).join(''))]);
+  const lv = f => `{c:${f(1)}, ${f(2)}, ${f(3)}}`, def = { '': RR.CHARMS, t: RR.TRICKS, p: RR.PERKS }, kind = { '': 'kc', t: 'kt', p: 'kp' };
+  return el('div.cheddar', [
+    list('Cheddar after a table', `Bust a dealer and all of these add up.${up ? '' : ` From the second floor on, every dealer pays {c:${T.upstairs}} more.`}`, [
+      ['bust0', 'First dealer of a floor', '', T.busted[0] + up], ['bust1', 'Second dealer', '', T.busted[1] + up], ['bust2', 'Boss', '', T.busted[2] + up],
+      ['spare', 'Hands to spare:', 'each one left before overtime', T.spare],
+      ['kept', 'Chips left:', `every ${T.kept} you still have of those you sat down with`, 1],
+      ['won', 'Chips won:', `every ${T.won} on top of that, no limit`, 1],
+      ['interest', 'Interest:', `every {c:${T.interest}} you already had, up to {c:${(T.interestMax + m.interestCap) * x}}`, x],
+      ['overkill', 'Overkill:', "your last hit is at least twice what the dealer had left, and half the full bankroll or more", T.overkill],
+      ['extra', 'Table bonus:', 'at tables that promise you extra', T.extra],
+      ['noroom', 'No room for a trick:', 'the table leaves you one, but your slots are full', T.noRoom]]),
+    list('Cheddar on the way', '', [
+      ['gilded', 'Gilded cards', 'pay when they score in a hand you win. More with every level', lv(l => B.gilded.v(l))],
+      ['lucky', 'Lucky cards', 'do too, but only {g:1 time in 10}', lv(l => [8, 14, 20][l - 1])],
+      ['skip', 'Skip a draft', '', T.skip],
+      ['charm', 'Sell a charm', '', 'half its price'], ['trick', 'Sell a trick', '', T.trickSale],
+      ['pick', 'Sell the new one', 'straight out of a charm box or trick bag', `${T.resale} less than you paid`],
+      ['start', 'A new run', run && RR.RATS[run.rat].cheddar ? `as ${RR.RATS[run.rat].name} starts with` : 'starts with', run && RR.RATS[run.rat].cheddar || T.cheddar]]),
+    el('section.how.all', [el('h3', 'These pay you too'), el('div.legend', PAYERS.map(([id, k]) => el('div', [UI.tile(id, k || '', 4.4), el('p', `<b class="${kind[k || '']}">${def[k || ''][id].name}:</b> ${rich(def[k || ''][id].text)}`)], { 'data-way': id }))),
+      el('p', rich(`Some dealers take it: every time you lose at showdown, ${D.pigeon.name} ${D.pigeon.kind} gets {c:${D.pigeon.rule.steal}} from you and ${D.shark.name} ${D.shark.kind} {c:${D.shark.rule.steal}}.`))])]);
+};
 const rulesTab = run => {
   const c = (r, s, b) => ({ r, s, b: b || null }), row = l => el('div.mini', l.map(x => UI.card(x, 5.4))), hot = l => el('div.mini.ablaze', l.map(x => UI.card(x, 5.4))), sec = (h, html, node) => el('section.how', [el('h3', h), el('p', rich(html)), node || null]), T = RR.TUNE;
-  const m = run ? G.mods(run) : null, burns = T.burns + (m ? m.burns : 0), cap = 5 + (m ? m.interestCap : 0), time = T.time + (m ? m.time : 0), least = run && run.phase === 'table' ? G.perAnte(run) : 3, legend = (pic, name, cls, text) => el('div', [pic, el('p', `<b class="${cls}">${name}</b> ${rich(text)}`)]);
+  const m = run ? G.mods(run) : null, burns = T.burns + (m ? m.burns : 0), time = T.time + (m ? m.time : 0), least = run && run.phase === 'table' ? G.perAnte(run) : 3, legend = (pic, name, cls, text) => el('div', [pic, el('p', `<b class="${cls}">${name}</b> ${rich(text)}`)]);
   const keys = sec('Keys', ''); keys.lastChild.innerHTML = '<kbd>↑</kbd> <kbd>↓</kbd> change the Ante, <kbd>Space</kbd> deal or hurry, <kbd>1</kbd> <kbd>2</kbd> pick a card, <kbd>B</kbd> burn, <kbd>C</kbd> check or fold, <kbd>R</kbd> raise, <kbd>P</kbd> payouts and rules, <kbd>H</kbd> hands, <kbd>D</kbd> deck, <kbd>K</kbd> perks, <kbd>Esc</kbd> menu';
   return [el('div.rules', [
     sec('Empty the bankroll', `You sit down against one dealer at a time. Every hand you win takes a bite out of their bankroll. Empty it and you move up. If you can't pay for another hand, the run is over.`),
@@ -255,10 +281,10 @@ const rulesTab = run => {
     sec('Burns', `${['', 'Once', 'Twice', 'Three times', 'Four times', 'Five times', 'Six times'][burns] || burns + ' times'} a table you can burn up to two of your cards and draw new ones, any time before you raise.`),
     sec('Win chance', 'Your chance against every hand the dealer could hold, counted from the cards you have seen. You can hide it in Settings.'),
     sec('Side bets', 'Put chips on them before the deal, as many as you like. They pay on the cards alone: win, lose or fold, a side bet you hit is always paid. Some charms feed on them.'),
-    sec('Cheddar', `Money for the shop. Beat a dealer and {h:${T.kept} chips} you kept are worth {c:1}, and so are {h:${T.won} chips} you won on top, up to {c:${T.wonMost}} a table. Every {c:5} you hold after a table earns {c:1} interest, up to {c:${cap}}.`),
+    sec('Cheddar', `Money for the shop. Every dealer you bust pays you some, and the chips you won come on top: {c:1} for every ${T.won}, with no limit. The full list is at the bottom of this page.`),
     sec('Charms, tricks, perks and level-ups', 'The square under each one tells you which it is.', el('div.legend', [legend(UI.tile('thumb', '', 5), 'Charms', 'kc', 'work on every hand you win, from left to right. Drag them to change the order: {m:+Mult} first, then {x:×Mult}'), legend(UI.tile('peek', 't', 5), 'Tricks', 'kt', 'work once, when you use them. Click one to see what it does.'), legend(UI.tile('match', 'p', 5), 'Perks', 'kp', 'work by themselves and last the whole run. The Perks button up top lists yours.'), legend(UI.tile('sheet', 's', 5), 'Level-ups', 'ks', 'make one kind of hand worth more, for the whole run. The Hands button shows every level.')])),
     sec('The climb', 'Every dealer you beat gives you a pick of three. Five floors, three tables each, and the third is always a boss with a nasty house rule. Toro the Bull and the top stake raise the lowest Ante as you play; nobody else does. The shop opens after the second table and after each boss. The House Cat waits in the penthouse.'),
-    keys])];
+    keys]), cheddarWays(run)];
 };
 /* the Rules button. Without a run: the casino's own numbers */
 UI.rules = (run, tab) => UI.modal(run ? 'Payouts and rules' : 'How to play', UI.tabs([['Payouts', () => paysTab(run)], ['Hand ranks', () => ranksTab(run)], ['Rules', () => rulesTab(run)]], tab || 0), { cls: 'tall.book' });

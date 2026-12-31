@@ -138,10 +138,10 @@ for (let t = 0; t < 200; t++) { /* the Spider webs one charm for one hand. Betwe
   const R = table('goat', { charms: ['glasses'] }); G.bet(R, 'trips', 4); G.deal(R); delete R.fight.h.easy; R.fight.odds = { trips: [.5, 1, 1, 2, 6, 8, 10], pockets: [1, 2, 3, 5, 6, 8, 9] }; says(G.upgrade(JSON.parse(JSON.stringify(R))), 'an old table plays with the new odds', ['glasses']);
 }
 
-/* ---------- cheddar for chips: 1 for every 5 you kept and every 2 you won, but at most 20 for those ---------- */
-for (let stack = 0; stack < 1e6; stack += stack < 140 ? 1 : stack) {
+/* ---------- cheddar for chips: 1 for every 5 you kept and every 2 you won, with no limit ---------- */
+for (let stack = 0; stack < 1e15; stack += stack < 140 ? 1 : stack) {
   const R = table('goat', { perks: any([[], ['buyin']]) }), f = R.fight, start = f.start, had = R.cheddar; f.stack = stack; f.bank = 0; f.over = 'bust'; const cash = G.cashOut(R), row = re => cash.rows.find(r => re.test(r[0])) || ['', 0], won = Math.max(0, stack - start), w = row(/^Chips won/);
-  ok(`${stack} chips: the ones you kept`, row(/^Chips left/)[1] === Math.floor(Math.min(stack, start) / 5), cash.rows); ok(`${stack} chips: the ones you won`, w[1] === Math.min(20, Math.floor(won / 2)), cash.rows); ok('it says when you hit the limit', /\(20 at most\)$/.test(w[0]) === (won >= 42), w); ok('and you get what it says', R.cheddar === had + cash.total && cash.total === cash.rows.reduce((a, r) => a + r[1], 0));
+  ok(`${stack} chips: the ones you kept`, row(/^Chips left/)[1] === Math.floor(Math.min(stack, start) / 5), cash.rows); ok(`${stack} chips: the ones you won`, w[1] === Math.floor(won / 2), cash.rows); ok('it says how many you won', won < 2 ? w[0] === '' : w[0] === `Chips won: +${RR.fmt(won)}`, w); ok('and you get what it says', R.cheddar === had + cash.total && cash.total === cash.rows.reduce((a, r) => a + r[1], 0));
 }
 
 /* ---------- the charm box and the trick bag: they open with full slots too, and what comes out can go in or be sold ---------- */

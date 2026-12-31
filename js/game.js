@@ -12,7 +12,11 @@ RR.TUNE = {
   bank: [[1000, 1400, 3000], [11000, 18000, 50000], [66000, 120000, 340000], [560000, 950000, 2500000], [6000000, 9500000, 14000000]],
   endless: 2.1, shuffleAt: 18,
   time: 5, spare: 2, fee: 1,   /* hands before overtime, cheddar for each one left over, and how much the fee grows with every hand of overtime */
-  kept: 5, won: 2, wonMost: 20, /* leaving a table: 1 cheddar for every 5 chips you brought and every 2 you won, but no more than 20 for those */
+  /* cheddar. The Rules page shows all of these, and test/cheddar.js checks every number there against what the game pays */
+  busted: [4, 5, 7], upstairs: 1,   /* the first dealer of a floor, the second and the boss, and how much more from the second floor on */
+  kept: 5, won: 2,                  /* 1 for every 5 chips you brought and every 2 you won. No limit */
+  interest: 5, interestMax: 5,      /* 1 for every 5 you hold, up to 5 */
+  overkill: 2, extra: 5, noRoom: 3, skip: 3, cheeseMax: 20,
   jackpot: 25, trickSale: 1,   /* what a trick of yours sells for */
   resale: 1                    /* a charm or trick straight out of its pack sells for this much less than the pack cost */
 };
@@ -918,7 +922,7 @@ G.trick = function (run, i, sel) {
       }
       break;
     }
-    case 'bigcheese': { const v = Math.min(20, run.cheddar); gain(run, v); ev.push({ t: 'money', v, src: 'trick', now: run.cheddar }); }
+    case 'bigcheese': { const v = Math.min(T.cheeseMax, run.cheddar); gain(run, v); ev.push({ t: 'money', v, src: 'trick', now: run.cheddar }); }
   }
   if (f) f.ev = null;
   return ev;
@@ -934,24 +938,26 @@ G.choose = function (run, k) {
 };
 
 /* ---------- after a table ---------- */
+/* what the first (0), second (1) and third (2) dealer of this floor pay when they are busted, and how much interest you can get */
+G.bustPay = (run, seat) => T.busted[seat] + (run.floor > 0 ? T.upstairs : 0);
+G.interest = (run, held) => { const m = G.mods(run); return Math.min(T.interestMax + m.interestCap, Math.floor(held / T.interest)) * (1 + m.interestX); };
 G.cashOut = function (run) {
   const f = run.fight, m = G.mods(run), rows = [], D = RR.DEALERS[f.d];
-  rows.push([D.name + ' busted', (D.boss ? 7 : run.table === 0 ? 4 : 5) + (run.floor > 0 ? 1 : 0)]);
+  rows.push([D.name + ' busted', G.bustPay(run, D.boss ? 2 : run.table === 0 ? 0 : 1)]);
   const spare = G.timeLeft(run); if (spare && !D.final) rows.push([`Hands to spare: ${spare}`, spare * T.spare]);
-  /* chips you sat down with are worth a little, chips you won are worth a lot, up to a limit */
+  /* chips you sat down with are worth a little, chips you won are worth a lot */
   const kept = Math.min(f.stack, f.start), won = f.stack - kept;
   if (kept >= T.kept) rows.push([`Chips left: ${kept}`, Math.floor(kept / T.kept)]);
-  if (won >= T.won) { const v = Math.floor(won / T.won), most = T.wonMost; rows.push([`Chips won: +${RR.fmt(won)}${v > most ? ` (${most} at most)` : ''}`, Math.min(most, v)]); }
-  if (f.overkill) rows.push(['Overkill', 2]);
+  if (won >= T.won) rows.push([`Chips won: +${RR.fmt(won)}`, Math.floor(won / T.won)]);
+  if (f.overkill) rows.push(['Overkill', T.overkill]);
   if (m.bounty) rows.push(['Bounty Hunter', m.bounty]);
-  if (f.bounty === 'cheddar') rows.push(['Table bonus', 5]);
+  if (f.bounty === 'cheddar') rows.push(['Table bonus', T.extra]);
   for (const a of G.active(run)) if (!a.copied && a.def.clear) { const v = a.def.clear(run, f, a.v); if (v) rows.push([a.def.name, v]); }
-  const cap = 5 + m.interestCap;
-  const interest = Math.min(cap, Math.floor(run.cheddar / 5)) * (1 + m.interestX);
+  const interest = G.interest(run, run.cheddar);
   if (interest) rows.push(['Interest', interest]);
   const extra = [];
   if (f.bounty === 'trick' && run.tricks.length < G.trickSlots(run)) { const t = G.rollTricks(run, 'bounty', 1)[0]; run.tricks.push(t); extra.push({ type: 'trick', id: t }); }
-  if (f.bounty === 'trick' && !extra.length) rows.push(['No room for a trick', 3]);
+  if (f.bounty === 'trick' && !extra.length) rows.push(['No room for a trick', T.noRoom]);
   if (f.bounty === 'sheet') { const c = G.mostPlayed(run); run.pay[c] = G.level(run, c) + 1; extra.push({ type: 'sheet', cat: c }); }
   run.cash = { rows, extra, total: rows.reduce((a, r) => a + r[1], 0), d: f.d, bounty: f.bounty };
   gain(run, run.cash.total);
@@ -1099,7 +1105,7 @@ G.takeDraft = function (run, i) {
   if (!run.offer || (run.phase !== 'start' && run.phase !== 'draft')) return true;
   const o = run.offer.options[i];
   if (i >= 0) { if (!o || !G.applyOffer(run, o)) return false; }
-  else if (run.phase === 'draft') gain(run, 3);
+  else if (run.phase === 'draft') gain(run, T.skip);
   const start = run.offer.kind === 'start';
   run.offer = null;
   if (start) { G.rollTables(run); return true; }
@@ -1231,13 +1237,17 @@ G.upgrade = function (run) {
 };
 
 /* ---------- numbers ---------- */
+const BIG = [[1e33, 'De'], [1e30, 'No'], [1e27, 'Oc'], [1e24, 'Sp'], [1e21, 'Sx'], [1e18, 'Qi'], [1e15, 'Qa'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
 RR.fmt = function (v) {
   if (!isFinite(v)) return '∞';
   if (v < 1000) return String(Math.round(v * 10) / 10);
-  if (v < 1e7) return Math.round(v).toLocaleString('en-US');
-  const names = [[1e33, 'De'], [1e30, 'No'], [1e27, 'Oc'], [1e24, 'Sp'], [1e21, 'Sx'], [1e18, 'Qi'], [1e15, 'Qa'], [1e12, 'T'], [1e9, 'B'], [1e6, 'M']];
-  if (v >= 1e36) return v.toExponential(2).replace('+', '');
-  for (const [k, s] of names) if (v >= k) { const q = v / k; return (q >= 100 ? q.toFixed(0) : q >= 10 ? q.toFixed(1) : q.toFixed(2)) + s; }
-  return String(v);
+  return v < 1e7 ? String(Math.round(v)).replace(/\B(?=(\d{3})+$)/g, ',') : brief(v); /* the browser's own way of setting commas takes long the first time */
 };
+/* where there is little room: never more than seven signs */
+RR.short = v => v < 1e5 || !isFinite(v) ? RR.fmt(v) : brief(v);
+/* three figures and a letter, never rounded up */
+function brief(v) {
+  if (v >= 1e36) return v.toExponential(2).replace('+', '');
+  for (const [k, s] of BIG) if (v >= k) { const q = v / k, d = q >= 100 ? 0 : q >= 10 ? 1 : 2, p = Math.pow(10, d); return (Math.floor(q * p + 1e-9) / p).toFixed(d) + s; }
+}
 })(typeof window !== 'undefined' ? window : globalThis);
